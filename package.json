@@ -1,0 +1,20 @@
+{
+  "name": "skill-router",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Path-only local skill router: MCP stdio + CLI",
+  "engines": { "node": ">=26" },
+  "scripts": {
+    "test": "node --test",
+    "test:file": "node --test",
+    "typecheck": "tsc --noEmit",
+    "build:mcp": "bun build src/index.ts --target=node --format=esm --outfile dist/server.mjs",
+    "build": "bun run build:mcp",
+    "verify": "node --test && tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.5",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,365 @@
+import fs from "node:fs";
+import path from "node:path";
+import { Catalog, CatalogError } from "../core/catalog.ts";
+import { isPathInside, safeRealpath } from "../core/security.ts";
+import type { Config } from "../core/types.ts";
+import { runMcp } from "./mcp.ts";
+
+/** PLAN §6.2 #7: hard input caps (argument errors, exit code 1). */
+const MAX_QUERY_CHARS = 4_000;
+const MAX_HINT_CHARS = 8_000;
+
+/** PLAN §8: only these hosts have a documented stdin hook protocol. */
+const STDIN_HOOKS = ["codex", "agy"] as const;
+
+function out(value: string): void {
+  process.stdout.write(value.endsWith("\n") ? value : `${value}\n`);
+}
+
+function json(value: unknown): void {
+  out(JSON.stringify(value));
+}
+
+/** Removes a value-taking flag from anywhere in argv and returns its value. */
+function takeFlag(args: string[], names: string[]): string | undefined {
+  for (const name of names) {
+    const i = args.indexOf(name);
+    if (i < 0) continue;
+    const value = args[i + 1];
+    if (value === undefined || value.startsWith("-")) {
+      throw new Error(`${name} requires a value`);
+    }
+    args.splice(i, 2);
+    return value;
+  }
+  return undefined;
+}
+
+/** Removes a boolean flag from anywhere in argv. */
+function takeBoolean(args: string[], name: string): boolean {
+  const i = args.indexOf(name);
+  if (i < 0) return false;
+  args.splice(i, 1);
+  return true;
+}
+
+/** First positional token: flags (and flag values) are parsed out first. */
+function firstPositional(args: string[]): string | undefined {
+  return args.find((arg) => !arg.startsWith("-"));
+}
+
+function charLength(value: string): number {
+  return [...value].length;
+}
+
+function readStdin(): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let data = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (chunk) => {
+      data += chunk;
+    });
+    process.stdin.on("end", () => resolve(data));
+    process.stdin.on("error", reject);
+  });
+}
+
+function hookPrompt(raw: string): { text: string; invocationNum?: number } {
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const text =
+      (typeof parsed.lastUserInput === "string" && parsed.lastUserInput) ||
+      (typeof parsed.prompt === "string" && parsed.prompt) ||
+      (typeof parsed.user_prompt === "string" && parsed.user_prompt) ||
+      (typeof parsed.text === "string" && parsed.text) ||
+      "";
+    const invocationNum = typeof parsed.invocationNum === "number" ? parsed.invocationNum : undefined;
+    return { text, invocationNum };
+  } catch {
+    return { text: raw.trim() };
+  }
+}
+
+function hintLine(hits: Awaited<ReturnType<Catalog["hint"]>>): string {
+  return hits
+    .map((h) => `[skill-router] ${h.id} may apply — ${h.summary} — ${h.path}`)
+    .join("\n");
+}
+
+/** PLAN §8: hint JSON carries exactly id/summary/path/score/coverage. */
+function hintJson(hits: Awaited<ReturnType<Catalog["hint"]>>) {
+  return {
+    hits: hits.map((h) => ({
+      id: h.id,
+      summary: h.summary,
+      path: h.path,
+      score: h.score,
+      coverage: h.coverage,
+    })),
+  };
+}
+
+type ProbeStatus = "ok" | "denied" | "missing";
+
+/** PLAN §8: ENOENT/ENOTDIR are missing; EACCES/EPERM are denied. */
+function probeErrorStatus(error: unknown): ProbeStatus {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  if (code === "EACCES" || code === "EPERM") return "denied";
+  return "missing";
+}
+
+/**
+ * PLAN §8: probe one configured root/target without mutating it.
+ * - missing: directory absent (ENOENT/ENOTDIR) or no accessible SKILL.md sample
+ * - denied:  EACCES/EPERM on stat/readdir/read
+ * - ok:      directory readable; if a first-level SKILL.md exists, a 1-byte read works
+ * Symlinked samples may only resolve inside the configured root/target bases.
+ */
+function findSkillSample(
+  dir: string,
+  allowedBases: string[],
+  depth: number,
+  maxDepth: number,
+  seen: Set<string>,
+): string | null {
+  if (depth > maxDepth) return null;
+  const key = dir.toLowerCase();
+  if (seen.has(key)) return null;
+  seen.add(key);
+
+  const direct = path.join(dir, "SKILL.md");
+  try {
+    if (!fs.lstatSync(direct).isDirectory()) return direct;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+  }
+
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  for (const de of entries) {
+    if (de.name.startsWith(".")) continue;
+    if (!de.isDirectory() && !de.isSymbolicLink()) continue;
+    const child = path.join(dir, de.name);
+    if (de.isSymbolicLink()) {
+      const real = safeRealpath(child);
+      if (real === null) continue;
+      if (!allowedBases.some((base) => isPathInside(base, real))) continue;
+      try {
+        if (!fs.statSync(real).isDirectory()) continue;
+      } catch {
+        continue;
+      }
+    }
+    const sample = findSkillSample(child, allowedBases, depth + 1, maxDepth, seen);
+    if (sample) return sample;
+  }
+  return null;
+}
+
+function probeDirectory(dir: string, allowedBases: string[], maxDepth: number): ProbeStatus {
+  let stats: fs.Stats;
+  try {
+    stats = fs.statSync(dir);
+  } catch (error) {
+    return probeErrorStatus(error);
+  }
+  if (!stats.isDirectory()) return "missing";
+
+  let sample: string | null;
+  try {
+    sample = findSkillSample(dir, allowedBases, 0, maxDepth, new Set());
+  } catch (error) {
+    return probeErrorStatus(error);
+  }
+  if (sample === null) return "ok";
+
+  let sampleStats: fs.Stats;
+  try {
+    sampleStats = fs.lstatSync(sample);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    if (code === "ENOENT" || code === "ENOTDIR") return "ok";
+    return probeErrorStatus(error);
+  }
+  if (sampleStats.isDirectory()) return "missing";
+
+  let readPath = sample;
+  if (sampleStats.isSymbolicLink()) {
+    const real = safeRealpath(sample);
+    if (real === null) return "missing";
+    if (!allowedBases.some((base) => isPathInside(base, real))) return "missing";
+    try {
+      if (!fs.statSync(real).isFile()) return "missing";
+    } catch (error) {
+      return probeErrorStatus(error);
+    }
+    readPath = real;
+  }
+
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(readPath, "r");
+    const buffer = Buffer.alloc(1);
+    fs.readSync(fd, buffer, 0, 1, 0);
+    return "ok";
+  } catch (error) {
+    return probeErrorStatus(error);
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Closing a probe handle is best-effort; the status is already decided.
+      }
+    }
+  }
+}
+
+async function checkHosts(config: Config): Promise<void> {
+  const rows: Array<{ label: string; path: string; status: ProbeStatus }> = [];
+  for (const root of config.roots) {
+    const rootReal = safeRealpath(root.path) ?? root.path;
+    const targetReals = root.allowedSymlinkTargets
+      .map((target) => safeRealpath(target))
+      .filter((target): target is string => target !== null);
+    // The configured root and its allowed targets are the only authorized bases.
+    const allowedBases = [rootReal, ...targetReals];
+
+    rows.push({ label: root.label, path: root.path, status: probeDirectory(root.path, allowedBases, config.limits.maxDepth) });
+
+    root.allowedSymlinkTargets.forEach((target, index) => {
+      const real = safeRealpath(target);
+      // Probe the original path when realpath failed so EACCES stays "denied"
+      // instead of being collapsed into "missing" by safeRealpath's null.
+      const probePath = real ?? target;
+      const bases = real === null ? [target, ...allowedBases] : allowedBases;
+      rows.push({
+        // Unique label per target so multi-root configs stay distinguishable.
+        label: `symlink-target:${root.label}:${index + 1}`,
+        path: probePath,
+        status: probeDirectory(probePath, bases, config.limits.maxDepth),
+      });
+    });
+  }
+  json(rows);
+}
+
+export async function runCli(argv: string[], catalog: Catalog, config: Config): Promise<number> {
+  const args = [...argv];
+  const command = args.shift() ?? "mcp";
+  if (command === "mcp") {
+    await runMcp(catalog);
+    return 0;
+  }
+  const wantJson = takeBoolean(args, "--json");
+
+  if (command === "search") {
+    const limitRaw = takeFlag(args, ["-k", "--limit"]);
+    const root = takeFlag(args, ["--root"]);
+    const query = firstPositional(args);
+    if (query === undefined) throw new Error("search requires a query");
+    if (charLength(query) > MAX_QUERY_CHARS) {
+      throw new Error(`search query exceeds ${MAX_QUERY_CHARS} characters`);
+    }
+    const limit = limitRaw === undefined ? undefined : Number(limitRaw);
+    if (limit !== undefined && (!Number.isFinite(limit) || !Number.isInteger(limit) || limit <= 0)) {
+      throw new Error("limit must be a positive integer");
+    }
+    const response = await catalog.search(query, {
+      ...(limit !== undefined ? { limit } : {}),
+      ...(root !== undefined ? { root } : {}),
+    });
+    if (wantJson) json(response);
+    else {
+      for (const hit of response.results) {
+        out(`${hit.score.toFixed(2)}\t${hit.id}\t${hit.summary}\n\t${hit.path}`);
+      }
+    }
+    return 0;
+  }
+
+  if (command === "locate") {
+    const id = firstPositional(args);
+    if (id === undefined) throw new Error("locate requires an id");
+    if ([...id].length > 200) throw new Error("locate id exceeds 200 characters");
+    const location = await catalog.locate(id);
+    if (wantJson) json(location);
+    else {
+      out(`${location.id}  ${location.version ?? ""}`);
+      out(location.description);
+      out(`path: ${location.path}`);
+      out(`realPath: ${location.realPath ?? "(same)"}`);
+      out(`baseDir: ${location.baseDir}`);
+      out(`topLevelDirs: ${location.topLevelDirs.join(", ")}`);
+    }
+    return 0;
+  }
+
+  if (command === "hint") {
+    const stdinHook = takeFlag(args, ["--stdin-hook"]);
+    if (stdinHook !== undefined && !(STDIN_HOOKS as readonly string[]).includes(stdinHook)) {
+      throw new Error(`--stdin-hook must be one of: ${STDIN_HOOKS.join(", ")}`);
+    }
+    const positional = firstPositional(args);
+    let text = positional ?? "";
+    if (stdinHook === undefined && positional === undefined) {
+      throw new Error("hint requires text or --stdin-hook");
+    }
+    let invocationNum: number | undefined;
+    if (stdinHook !== undefined) {
+      const parsed = hookPrompt(await readStdin());
+      text = parsed.text;
+      invocationNum = parsed.invocationNum;
+    }
+    if (stdinHook === "agy" && invocationNum !== 1) {
+      json({ injectSteps: [] });
+      return 0;
+    }
+    if (charLength(text) > MAX_HINT_CHARS) {
+      throw new Error(`hint text exceeds ${MAX_HINT_CHARS} characters`);
+    }
+    const hits = await catalog.hint(text);
+    if (stdinHook === "agy") {
+      const line = hintLine(hits);
+      json({ injectSteps: line ? [{ type: "text", text: line }] : [] });
+      return 0;
+    }
+    if (wantJson) json(hintJson(hits));
+    else {
+      const line = hintLine(hits);
+      if (line) out(line);
+    }
+    return 0;
+  }
+
+  if (command === "status") {
+    if (args.includes("--check-hosts")) {
+      await checkHosts(config);
+      return 0;
+    }
+    const report = await catalog.status();
+    if (wantJson) json(report);
+    else {
+      out(`entries=${report.entries} scanned=${report.scanned} indexed=${report.indexed} excluded=${report.excluded}`);
+      out(`symlinks=${report.symlinks} broken=${report.broken} indexMs=${report.indexMs}`);
+      out(`diagnostics=${report.diagnostics.length} conflicts=${report.conflicts.length}`);
+      for (const d of report.diagnostics) out(`[${d.code}] ${d.path} ${d.message}`);
+    }
+    return 0;
+  }
+
+  throw new Error(`unknown command: ${command}`);
+}
+
+export async function runCliSafe(argv: string[], catalog: Catalog, config: Config): Promise<number> {
+  try {
+    return await runCli(argv, catalog, config);
+  } catch (error) {
+    if (error instanceof CatalogError) {
+      process.stderr.write(`${error.code}: ${error.message}\n`);
+      return 2;
+    }
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    return 1;
+  }
+}
