@@ -78,9 +78,11 @@
 
 模型拿到 `path` 后，必须用宿主自己的 read 工具打开 `SKILL.md`。
 
-### Instructions 与注解
+### Instructions、链式解析与注解
 
-`initialize` / `server/discover` 的 `instructions` 提示模型先调用 `search_skills`，再用原生读取工具打开返回路径。长度 ≤ 200 字符。
+`initialize` / `server/discover` 的 `instructions` 是短指针 + 兜底：优先加载 `skill-router` bootstrap skill，否则直接使用 `search_skills` / `locate_skill`。长度 ≤ 200 字符。
+
+`search_skills` 的 description 还承担链式触发：读取到的 `SKILL.md` 点名其他技能时，去掉 `namespace:` 前缀、前导 `/` 或 `@`，再用 `locate_skill` / `search_skills` 解析。完整 chaining 规则在 bootstrap skill 正文中。
 
 工具注解：
 
@@ -127,7 +129,7 @@
 
 | 场景 | 行为 |
 | --- | --- |
-| 工具参数不符合 zod schema | `isError` 工具结果（不是 JSON-RPC 错误） |
+| 工具参数不符合共享 schema / parser | `isError` 工具结果（不是 JSON-RPC 错误） |
 | `CatalogError`（如 `SKILL_NOT_FOUND`） | `isError` 工具结果，文本为 `{code,message}` JSON |
 | 其他工具执行异常 | `isError` 工具结果，`code` 为 `INTERNAL_ERROR` |
 | 工具结果无法序列化 | `isError` 工具结果，`INTERNAL_ERROR` |
@@ -143,7 +145,7 @@
 
 ## 实现细节
 
-- `McpServer` 注册两个工具，使用 zod strict schema；在 `tools/list` 中生成 `additionalProperties: false` 的 JSON Schema。
+- `McpServer` 注册两个工具；`tools/list` 直接暴露 `src/toolset.ts` 的 JSON Schema（`additionalProperties: false`），参数校验由共享 parser 负责。
 - `Semaphore(32)` 限制同时执行的 catalog 调用；SDK 会并发分发请求，上限由适配层保证。
 - `StdioServerTransport` 的 `maxBufferSize` 设为 1 MB。
 - legacy `initialize` 的 `capabilities` / `clientInfo` 由适配层在 SDK 校验前补默认值；显式传入的非法值不会被覆盖。
@@ -161,7 +163,7 @@
 | Agy 1.5.24 | legacy | 实际调用 `search_skills` 并返回路径 |
 | 构建产物 e2e | legacy + modern | `server.mjs` 全流程通过 |
 
-`tests/mcp.test.ts` 覆盖 43 项：双协议、`_meta` 校验、`-32022`、工具 schema、错误语义、100 请求突发、背压、EPIPE、>1 MB 关闭、stdout 每行一个完整 JSON 等。
+`tests/mcp.test.ts` 覆盖双协议、`_meta` 校验、`-32022`、工具 schema、错误语义、100 请求突发、背压、EPIPE、>1 MB 关闭、stdout 每行一个完整 JSON 等；测试数量以 `npm test` 输出为准。
 
 协议规范参考：
 

@@ -45,7 +45,7 @@ function greeting(text: string): boolean {
 }
 
 /**
- * PLAN §8/§14.4 early exit. Runs before any scan so a tiny greeting or a
+ * Hint early exit. Runs before any scan so a tiny greeting or a
  * slash command never pays the cold-index cost.
  */
 function shouldEarlyExit(text: string, minChars: number): boolean {
@@ -69,7 +69,7 @@ function toRankDoc(r: SkillRecord) {
   };
 }
 
-/** PLAN §5.3/§7.2: complete serialized search responses stay within budget. */
+/** Complete serialized search responses stay within budget. */
 function fitBudget(response: SearchResponse, budget: number): SearchResponse {
   let results = response.results;
   const build = (): SearchResponse => ({
@@ -229,7 +229,7 @@ export class Catalog {
   }
 
   /**
-   * PLAN §6.2 #4: a cache is not an authorization credential. Re-realpath the
+   * A cache is not an authorization credential. Re-realpath the
    * record, re-check the root/target whitelist, and compare the stat stamp
    * before any hit is returned.
    */

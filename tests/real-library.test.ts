@@ -48,7 +48,7 @@ function hasSkill(dirName: string): boolean {
   return isDirectory(path.join(CENTRAL, dirName));
 }
 
-// PLAN §4 config. `rules` is part of the intended real-library config, not a
+// Real-library config. `rules` is part of the intended real-library config, not a
 // test-only tweak: a keyworded skill flips `hasExplicitMeta` and loses the
 // description boost. Without it `zotero-suite` false-positives on the
 // "JSON key 排序" negative hint (its description mentions "JSON 转义").
@@ -279,7 +279,7 @@ test(
 );
 
 test(
-  "hint stays silent for all PLAN §5.4 negative samples",
+  "hint stays silent for all negative samples",
   { skip },
   async () => {
     for (const query of HINT_NEGATIVES) {

@@ -131,13 +131,16 @@ node dist/server.mjs status [--json] [--check-hosts]
 
 | 文档 | 内容 |
 | --- | --- |
-| [使用说明](docs/usage.md) | 安装、配置准备、CLI/MCP 使用、hook、权限、排错 |
+| [架构](docs/architecture.md) | 模块边界、path-only、触发层、安全不变量、非目标 |
+| [检索](docs/search.md) | 索引范围、字段权重、评分、查询语义、评估 |
 | [配置参考](docs/configuration.md) | 配置发现顺序、全部字段、默认值、示例 |
+| [使用说明](docs/usage.md) | 安装、配置准备、CLI/MCP 使用、hook、权限、排错 |
 | [宿主集成](docs/hosts.md) | Codex / Agy / OpenCode / Magpie 安装与验证 |
 | [MCP 协议与工具契约](docs/protocol.md) | 工具 schema、双协议、结果与错误语义 |
-| [开发与发布](docs/development.md) | 构建、测试、目录结构、依赖、验收清单 |
+| [开发与发布](docs/development.md) | 构建、测试、依赖、验收清单 |
+| [ADR](docs/adr/README.md) | 已锁定的设计决策与理由 |
 
-设计背景和长期决策记录见 [PLAN.md](PLAN.md)。
+设计约束见 [架构](docs/architecture.md)；决策背景见 [ADR](docs/adr/README.md)。
 
 ## 设计约束
 

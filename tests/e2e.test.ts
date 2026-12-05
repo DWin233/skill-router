@@ -8,7 +8,8 @@ import path from "node:path";
 
 // End-to-end test against the built artifact (`dist/server.mjs`), not src.
 // There is no real OpenCode client in this test: the legacy/auto real-client
-// handshake is a manual acceptance step (see PLAN §7.2 / §10). This file drives
+// handshake is a manual acceptance step (see docs/protocol.md and
+// docs/development.md). This file drives
 // the stdio protocol with its own JSON-RPC reader plus the CLI smoke commands.
 //
 // `bun run build` runs in `before`; if bun is unavailable the whole file is

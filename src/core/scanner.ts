@@ -159,7 +159,7 @@ function extractSignals(
   const aliases: string[] = [];
   const lines = bodyPrefix.split(/\r?\n/).slice(0, limits.maxLines);
   for (const line of lines) {
-    // PLAN §5.1: only H1/H2 headings participate; H3+ is body content.
+    // Only H1/H2 headings participate; H3+ is body content.
     const h = line.match(/^#{1,2}\s+(.+)$/);
     if (h) {
       if (headings.length >= limits.maxHeadings) continue;
@@ -184,7 +184,7 @@ function extractSignals(
 /**
  * Decodes UTF-8 without silently replacing invalid bytes. A prefix read can
  * bisect the final multibyte character, so retry with up to three fewer bytes;
- * any remaining failure is a real decode error (PLAN §6.2 #6).
+ * any remaining failure is a real decode error.
  */
 function decodeUtf8(buf: Buffer, allowTruncatedTail: boolean): string | null {
   const maxTrim = allowTruncatedTail ? Math.min(3, buf.length) : 0;
