@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${PLUGIN_ROOT}/bin/server.mjs\" hint --stdin-hook codex --config \"${PLUGIN_ROOT}/config.jsonc\"",
+            "command": "node \"${PLUGIN_ROOT}/bin/server.mjs\" hint --stdin-hook codex",
             "timeout": 10,
             "statusMessage": "Routing skills"
           }

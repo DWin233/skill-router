@@ -4,7 +4,7 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "node bin/server.mjs hint --stdin-hook agy --config config.jsonc",
+        "command": "node bin/server.mjs hint --stdin-hook agy",
         "timeout": 10
       }
     ]

@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type {
@@ -162,10 +162,21 @@ function isJsonWhitespace(ch: string): boolean {
 // Config path resolution
 // ---------------------------------------------------------------------------
 
+/** `<PLUGIN_DATA>/config.jsonc`, or `null` when the host did not set PLUGIN_DATA. */
+function pluginDataConfigPath(env: NodeJS.ProcessEnv): string | null {
+  const data = env.PLUGIN_DATA?.trim();
+  if (!data) return null;
+  return path.join(resolveFrom(data, process.cwd()), "config.jsonc");
+}
+
 /**
  * Resolves the configuration file to use, in priority order:
- * `explicitPath` > `SKILL_ROUTER_CONFIG` > `~/.config/skill-router/config.jsonc`.
- * Returns `null` when the selected file does not exist.
+ * `explicitPath` > `SKILL_ROUTER_CONFIG` > (when `PLUGIN_DATA` is set)
+ * `<PLUGIN_DATA>/config.jsonc` > `~/.config/skill-router/config.jsonc`.
+ *
+ * `PLUGIN_DATA` is authoritative for plugin hosts: when it is set, a missing
+ * `<PLUGIN_DATA>/config.jsonc` returns `null` instead of falling through to the
+ * home default. Returns `null` when the selected file does not exist.
  */
 export function resolveConfigPath(
   explicitPath?: string,
@@ -183,18 +194,72 @@ export function resolveConfigPath(
     return isFile(resolved) ? resolved : null;
   }
 
+  const pluginDataConfig = pluginDataConfigPath(env);
+  if (pluginDataConfig) {
+    return isFile(pluginDataConfig) ? pluginDataConfig : null;
+  }
+
   const fallback = defaultConfigPath();
   return isFile(fallback) ? fallback : null;
 }
 
-function missingConfigMessage(explicitPath: string | undefined, env: NodeJS.ProcessEnv): string {
+/**
+ * First-run seed for plugin hosts: copies `templatePath` to
+ * `<PLUGIN_DATA>/config.jsonc` when that file does not exist yet. The bundled
+ * package config is only a template; the live file is owned by the host data
+ * directory. Returns the live path, or `null` when no seeding happened.
+ */
+export function seedPluginDataConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  templatePath?: string,
+): string | null {
+  const target = pluginDataConfigPath(env);
+  if (!target) return null;
+  if (isFile(target)) return target;
+  if (!templatePath || !isFile(templatePath)) return null;
+
+  let template: string;
+  try {
+    template = readFileSync(templatePath, "utf8");
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new ConfigError(`Cannot read config template ${templatePath}: ${detail}`, { cause: err });
+  }
+
+  try {
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, template, { encoding: "utf8", flag: "wx" });
+  } catch (err) {
+    // Another process seeded the file between the check and the write.
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") return target;
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new ConfigError(`Cannot seed config file ${target}: ${detail}`, { cause: err });
+  }
+  return target;
+}
+
+function missingConfigMessage(
+  explicitPath: string | undefined,
+  env: NodeJS.ProcessEnv,
+  templatePath?: string,
+): string {
   const candidates: string[] = [];
   const explicit = explicitPath?.trim();
   if (explicit) candidates.push(`- ${resolveFrom(explicit, process.cwd())} (explicit)`);
   const fromEnv = env.SKILL_ROUTER_CONFIG?.trim();
   if (fromEnv) candidates.push(`- ${resolveFrom(fromEnv, process.cwd())} (SKILL_ROUTER_CONFIG)`);
-  candidates.push(`- ${defaultConfigPath()} (default)`);
-  return `Config file not found. Searched:\n${candidates.join("\n")}\nPass --config <path> or set SKILL_ROUTER_CONFIG.`;
+  const pluginDataConfig = pluginDataConfigPath(env);
+  if (pluginDataConfig) candidates.push(`- ${pluginDataConfig} (PLUGIN_DATA)`);
+  else candidates.push(`- ${defaultConfigPath()} (default)`);
+  const lines = [
+    `Config file not found. Searched:`,
+    ...candidates,
+    `Pass --config <path> or set SKILL_ROUTER_CONFIG.`,
+  ];
+  if (templatePath && !explicit && !fromEnv && isFile(templatePath)) {
+    lines.push(`Seed template: ${templatePath}`);
+  }
+  return lines.join("\n");
 }
 
 // ---------------------------------------------------------------------------
@@ -204,10 +269,14 @@ function missingConfigMessage(explicitPath: string | undefined, env: NodeJS.Proc
 export function loadConfig(
   explicitPath?: string,
   env: NodeJS.ProcessEnv = process.env,
+  templatePath?: string,
 ): Config {
+  if (!explicitPath?.trim() && !env.SKILL_ROUTER_CONFIG?.trim()) {
+    seedPluginDataConfig(env, templatePath);
+  }
   const configPath = resolveConfigPath(explicitPath, env);
   if (!configPath) {
-    throw new ConfigError(missingConfigMessage(explicitPath, env));
+    throw new ConfigError(missingConfigMessage(explicitPath, env, templatePath));
   }
 
   let text: string;

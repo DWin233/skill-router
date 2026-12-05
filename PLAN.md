@@ -257,7 +257,7 @@ export interface Catalog {
 
 ## 4. 配置契约
 
-默认路径：`--config` > `SKILL_ROUTER_CONFIG` > `~/.config/skill-router/config.jsonc`。
+默认路径：`--config` > `SKILL_ROUTER_CONFIG` > `<PLUGIN_DATA>/config.jsonc`（设置了 PLUGIN_DATA 时为准）> `~/.config/skill-router/config.jsonc`。包内 `config.jsonc` 仅作为首次运行的种子模板复制到 `<PLUGIN_DATA>/config.jsonc`；OpenCode 插件仍使用包内配置或 `SKILL_ROUTER_CONFIG`。
 缺配置时返回 `CONFIG_ERROR`（含查找路径），不猜测用户目录。
 
 ```jsonc
@@ -706,17 +706,17 @@ Measure-Command { node dist\server.mjs status --json | Out-Null }
 ```text
 dist/hosts/codex/
 ├─ plugin.json          # $schema agent-plugins 1.0.0 + extensions.com.openai
-├─ mcp.json             # type:"stdio", command:"node", args:["${PLUGIN_ROOT}/bin/server.mjs","--config",...]
-├─ hooks/hooks.json     # UserPromptSubmit（command 内展开 ${PLUGIN_ROOT}）
-├─ config.jsonc         # ~ 路径 + allowedSymlinkTargets
+├─ mcp.json             # type:"stdio", command:"node", args:["${PLUGIN_ROOT}/bin/server.mjs","mcp"]
+├─ hooks/hooks.json     # UserPromptSubmit（command 内展开 ${PLUGIN_ROOT}，不传 --config）
+├─ config.jsonc         # 仅首次运行种子模板，复制到 ${PLUGIN_DATA}/config.jsonc
 ├─ bin/server.mjs
 └─ skills/skill-router/SKILL.md
 
 dist/hosts/agy/
 ├─ plugin.json          # $schema antigravity.google v1（strict 需 logo）
 ├─ mcp_config.json      # command:"node"，只写 args；tools eager；不写 cwd
-├─ hooks.json           # PreInvocation（cwd=plugin root，用相对 bin/server.mjs）
-├─ config.jsonc
+├─ hooks.json           # PreInvocation（cwd=plugin root，用相对 bin/server.mjs，不传 --config）
+├─ config.jsonc         # 仅首次运行种子模板，复制到 ${PLUGIN_DATA}/config.jsonc
 ├─ bin/server.mjs
 ├─ skills/skill-router/SKILL.md
 └─ rules/AGENTS.md

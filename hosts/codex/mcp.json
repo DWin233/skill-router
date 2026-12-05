@@ -4,7 +4,7 @@
     "skill-router": {
       "type": "stdio",
       "command": "node",
-      "args": ["${PLUGIN_ROOT}/bin/server.mjs", "--config", "${PLUGIN_ROOT}/config.jsonc", "mcp"]
+      "args": ["${PLUGIN_ROOT}/bin/server.mjs", "mcp"]
     }
   }
 }

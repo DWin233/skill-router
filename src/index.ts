@@ -1,7 +1,11 @@
+import { fileURLToPath } from "node:url";
 import { loadConfig, ConfigError } from "./core/config.ts";
 import { Catalog } from "./core/catalog.ts";
 import { isHookInvocation, runCliSafe } from "./adapters/cli.ts";
 import { runMcp } from "./adapters/mcp.ts";
+
+/** Bundled config copied next to `bin/`; used only to seed `${PLUGIN_DATA}`. */
+const TEMPLATE_CONFIG_PATH = fileURLToPath(new URL("../config.jsonc", import.meta.url));
 
 async function main(): Promise<void> {
   const args = [...process.argv.slice(2)];
@@ -13,7 +17,7 @@ async function main(): Promise<void> {
     if (!configPath) throw new ConfigError("--config requires a path");
     args.splice(configIndex, 2);
   }
-  const config = loadConfig(configPath);
+  const config = loadConfig(configPath, process.env, TEMPLATE_CONFIG_PATH);
   const catalog = new Catalog(config);
   if (args.length === 0 || args[0] === "mcp") {
     await runMcp(catalog);

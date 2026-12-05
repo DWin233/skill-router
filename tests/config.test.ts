@@ -150,6 +150,90 @@ test("expands ~ in an explicit config path", async (t) => {
 });
 
 // ---------------------------------------------------------------------------
+// PLUGIN_DATA config
+// ---------------------------------------------------------------------------
+
+test("prefers the PLUGIN_DATA config under env and explicit overrides", async (t) => {
+  const dir = await makeCase(t);
+  const pluginData = path.join(dir, "plugin-data");
+  const pluginConfig = await writeConfig(
+    pluginData,
+    '{"roots":[{"path":"skills"}],"search":{"defaultLimit":6}}',
+  );
+  const home = path.join(dir, "home");
+  await writeConfig(
+    path.join(home, ".config", "skill-router"),
+    '{"roots":[{"path":"skills"}],"search":{"defaultLimit":4}}',
+  );
+  withHome(t, home);
+
+  const pluginEnv = { PLUGIN_DATA: pluginData };
+  assert.equal(resolveConfigPath(undefined, pluginEnv), pluginConfig);
+
+  const fromEnv = await writeConfig(
+    dir,
+    '{"roots":[{"path":"skills"}],"search":{"defaultLimit":7}}',
+    "env.jsonc",
+  );
+  assert.equal(
+    resolveConfigPath(undefined, { ...pluginEnv, SKILL_ROUTER_CONFIG: fromEnv }),
+    fromEnv,
+  );
+
+  const explicit = await writeConfig(
+    dir,
+    '{"roots":[{"path":"skills"}],"search":{"defaultLimit":3}}',
+    "explicit.jsonc",
+  );
+  assert.equal(
+    resolveConfigPath(explicit, { ...pluginEnv, SKILL_ROUTER_CONFIG: fromEnv }),
+    explicit,
+  );
+});
+
+test("seeds the PLUGIN_DATA config from the template once and never overwrites it", async (t) => {
+  const dir = await makeCase(t);
+  const pluginData = path.join(dir, "plugin-data");
+  const template = await writeConfig(
+    dir,
+    '{"roots":[{"path":"skills"}],"search":{"defaultLimit":8}}',
+    "template.jsonc",
+  );
+
+  const config = loadConfig(undefined, { PLUGIN_DATA: pluginData }, template);
+  const target = path.join(pluginData, "config.jsonc");
+  assert.equal(config.configPath, target);
+  assert.equal(config.search.defaultLimit, 8);
+
+  await writeFile(
+    target,
+    '{"roots":[{"path":"skills"}],"search":{"defaultLimit":2}}',
+    "utf8",
+  );
+  const second = loadConfig(undefined, { PLUGIN_DATA: pluginData }, template);
+  assert.equal(second.configPath, target);
+  assert.equal(second.search.defaultLimit, 2);
+});
+
+test("does not fall back to the home default when PLUGIN_DATA has no config", async (t) => {
+  const dir = await makeCase(t);
+  const pluginData = path.join(dir, "plugin-data");
+  const home = path.join(dir, "home");
+  await writeConfig(
+    path.join(home, ".config", "skill-router"),
+    '{"roots":[{"path":"skills"}]}',
+  );
+  withHome(t, home);
+
+  const expected = path.join(pluginData, "config.jsonc");
+  assert.equal(resolveConfigPath(undefined, { PLUGIN_DATA: pluginData }), null);
+  assert.throws(
+    () => loadConfig(undefined, { PLUGIN_DATA: pluginData }),
+    (err) => isConfigError(err) && err.message.includes(expected),
+  );
+});
+
+// ---------------------------------------------------------------------------
 // Missing config
 // ---------------------------------------------------------------------------
 

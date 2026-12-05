@@ -29,7 +29,7 @@ bun run build:exe      # dist/skill-router.exe（约 110 MB，仅用于没有 No
 
 ## 配置
 
-默认查找顺序：`--config <path>` > `SKILL_ROUTER_CONFIG` > `~/.config/skill-router/config.jsonc`。找不到配置会返回 `CONFIG_ERROR`；路由器不会猜测用户目录。
+默认查找顺序：`--config <path>` > `SKILL_ROUTER_CONFIG` > `<PLUGIN_DATA>/config.jsonc`（宿主插件）> `~/.config/skill-router/config.jsonc`。设置了 `PLUGIN_DATA` 时以 `<PLUGIN_DATA>/config.jsonc` 为准，不会回退到 home 默认路径。找不到配置会返回 `CONFIG_ERROR`；路由器不会猜测用户目录。
 
 ```jsonc
 {
@@ -183,7 +183,7 @@ dist/hosts/opencode/  package.json + dist/plugin.js + skills/
 dist/hosts/codex-marketplace/  .agents/plugins/marketplace.json + plugins/skill-router/
 ```
 
-每个包都有自己的 `config.jsonc`，其中使用 `~` 路径；server 和 hook 命令都会显式传入该配置，因此不依赖调用方的工作目录。
+每个包都带一份 `config.jsonc`，但它只是首次运行的种子模板：当 `<PLUGIN_DATA>/config.jsonc` 不存在时，server 会把包内模板复制到该位置，之后以 `<PLUGIN_DATA>/config.jsonc` 为准；`SKILL_ROUTER_CONFIG` 仍可覆盖它。OpenCode 插件仍使用包内配置（或 `SKILL_ROUTER_CONFIG`），不读取 `PLUGIN_DATA`。
 
 ### Codex
 

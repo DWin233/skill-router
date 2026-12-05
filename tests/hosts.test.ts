@@ -111,12 +111,16 @@ interface RpcClient {
   close(): void;
 }
 
-function startServer(server: string): RpcClient {
-  const child: ChildProcessWithoutNullStreams = spawn(
-    process.execPath,
-    [server, "--config", configPath, "mcp"],
-    { cwd: ROOT, stdio: ["pipe", "pipe", "pipe"] },
-  );
+function startServer(
+  server: string,
+  args: string[] = ["--config", configPath, "mcp"],
+  env: NodeJS.ProcessEnv = process.env,
+): RpcClient {
+  const child: ChildProcessWithoutNullStreams = spawn(process.execPath, [server, ...args], {
+    cwd: ROOT,
+    env,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
   let buffer = "";
   let nextId = 1;
   const pending = new Map<number, (value: any) => void>();
@@ -203,13 +207,14 @@ test("codex package carries the portable manifest and stdio MCP config", { skip:
   const server = mcp.mcpServers["skill-router"];
   assert.equal(server.type, "stdio");
   assert.equal(server.command, "node");
-  assert.equal(server.args[0], "${PLUGIN_ROOT}/bin/server.mjs");
+  assert.deepEqual(server.args, ["${PLUGIN_ROOT}/bin/server.mjs", "mcp"]);
   assert.ok(fs.existsSync(path.join(dir, "bin", "server.mjs")));
 
   const hooks = readJson(path.join(dir, "hooks", "hooks.json"));
   const handler = hooks.hooks.UserPromptSubmit[0].hooks[0];
   assert.equal(handler.type, "command");
-  assert.match(handler.command, /--stdin-hook codex/);
+  assert.equal(handler.command, 'node "${PLUGIN_ROOT}/bin/server.mjs" hint --stdin-hook codex');
+  assert.equal(handler.command.includes("--config"), false);
   assert.match(handler.command, /\$\{PLUGIN_ROOT\}/);
 });
 
@@ -240,7 +245,7 @@ test("agy package carries the native manifest, MCP config, hooks, and rules", { 
   const mcp = readJson(path.join(dir, "mcp_config.json"));
   const server = mcp.mcpServers.router;
   assert.equal(server.command, "node");
-  assert.equal(server.args[0], "${PLUGIN_ROOT}/bin/server.mjs");
+  assert.deepEqual(server.args, ["${PLUGIN_ROOT}/bin/server.mjs", "mcp"]);
   assert.equal("cwd" in server, false);
   assert.equal(server.tools.search_skills.eager, true);
   assert.equal(server.tools.locate_skill.eager, true);
@@ -249,7 +254,8 @@ test("agy package carries the native manifest, MCP config, hooks, and rules", { 
   const handlers = hooks["router-hint"].PreInvocation;
   assert.ok(Array.isArray(handlers));
   assert.equal(handlers[0].type, "command");
-  assert.match(handlers[0].command, /--stdin-hook agy/);
+  assert.equal(handlers[0].command, "node bin/server.mjs hint --stdin-hook agy");
+  assert.equal(handlers[0].command.includes("--config"), false);
   assert.match(handlers[0].command, /bin\/server\.mjs/);
   assert.equal(handlers[0].command.includes("${PLUGIN_ROOT}"), false);
   assert.ok(fs.existsSync(path.join(dir, "rules", "AGENTS.md")));
@@ -315,6 +321,56 @@ test("packaged codex server lists exactly the two read-only tools", { skip: buil
   } finally {
     client.close();
   }
+});
+
+test("packaged server defaults to PLUGIN_DATA and seeds it from the package template", { skip: buildSkip }, async (t) => {
+  const pluginData = fs.mkdtempSync(path.join(tempDir, "plugin-data-"));
+  const home = fs.mkdtempSync(path.join(tempDir, "home-"));
+  t.after(() => {
+    fs.rmSync(pluginData, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  // The package template resolves its root through `~`, so point the child's
+  // home at a directory that holds the fixture skills.
+  const homeSkills = path.join(home, ".skills-manager", "skills");
+  writeFixtureSkill(homeSkills, "alpha-tool", ALPHA_DESCRIPTION);
+  writeFixtureSkill(
+    homeSkills,
+    "beta-tool",
+    "Beta widget pipelines with diagnostic reporting and frobnication.",
+  );
+
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    PLUGIN_DATA: pluginData,
+    USERPROFILE: home,
+    HOME: home,
+  };
+  delete env.SKILL_ROUTER_CONFIG;
+
+  const server = path.join(HOSTS, "codex", "bin", "server.mjs");
+  const client = startServer(server, ["mcp"], env);
+  try {
+    const init = await client.request("initialize", { protocolVersion: "2025-11-25" });
+    assert.equal(init.result.serverInfo.name, "skill-router");
+    client.notify("notifications/initialized");
+    const search = await client.request("tools/call", {
+      name: "search_skills",
+      arguments: { query: "alpha widget" },
+    });
+    const searchPayload = JSON.parse(search.result.content[0].text);
+    assert.ok(searchPayload.results.some((hit: { id: string }) => hit.id === "alpha-tool"));
+  } finally {
+    client.close();
+  }
+
+  const seeded = path.join(pluginData, "config.jsonc");
+  assert.equal(fs.existsSync(seeded), true, "PLUGIN_DATA config must be seeded");
+  assert.equal(
+    fs.readFileSync(seeded, "utf8"),
+    fs.readFileSync(path.join(HOSTS, "codex", "config.jsonc"), "utf8"),
+  );
 });
 
 test("codex hook injects additionalContext as valid JSON", { skip: buildSkip }, () => {
