@@ -1,6 +1,6 @@
 {
   "name": "skill-router",
-  "version": "0.1.0-rc.1",
+  "version": "0.2.0-rc.1",
   "private": true,
   "type": "module",
   "description": "Path-only local skill router: local HTTP MCP daemon + CLI",
