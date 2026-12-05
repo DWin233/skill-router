@@ -18,9 +18,6 @@ import {
 const SERVER_VERSION: string = pkg.version;
 const MAX_LINE = 1024 * 1024;
 const MAX_INFLIGHT = 32;
-// The shared schema type is structurally a JSON Schema but lacks zod's index
-// signature, so bridge it once at the conversion boundary.
-type JsonSchemaInput = Parameters<typeof z.fromJSONSchema>[0];
 const INSTRUCTIONS =
   "Use search_skills when a task may need a local specialized skill; read the returned SKILL.md path natively. Do not ask the router for file contents.";
 
@@ -105,7 +102,7 @@ export function buildServer(catalog: Catalog): McpServer {
     SEARCH_TOOL.name,
     {
       description: SEARCH_TOOL.description,
-      inputSchema: z.fromJSONSchema(SEARCH_INPUT_SCHEMA as unknown as JsonSchemaInput),
+      inputSchema: z.fromJSONSchema(SEARCH_INPUT_SCHEMA),
       annotations: SEARCH_TOOL.annotations,
     },
     async (args) => {
@@ -117,7 +114,7 @@ export function buildServer(catalog: Catalog): McpServer {
     LOCATE_TOOL.name,
     {
       description: LOCATE_TOOL.description,
-      inputSchema: z.fromJSONSchema(LOCATE_INPUT_SCHEMA as unknown as JsonSchemaInput),
+      inputSchema: z.fromJSONSchema(LOCATE_INPUT_SCHEMA),
       annotations: LOCATE_TOOL.annotations,
     },
     async (args) => {
