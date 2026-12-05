@@ -1,0 +1,274 @@
+# 使用说明
+
+本文覆盖从零开始使用 skill-router 的完整流程：准备配置、CLI 自检、MCP 接入、宿主内手动选择、可选 hint hook 和排错。配置字段细节见 [配置参考](configuration.md)，宿主插件安装见 [宿主集成](hosts.md)，协议与工具返回结构见 [MCP 协议与工具契约](protocol.md)。
+
+## 前置条件
+
+- Node.js 26+
+- 从源码构建时需要 Bun（`npm run build` 内部调用 `bun build`）
+- 技能目录中每个技能是一个子目录，包含 `SKILL.md`
+
+```powershell
+cd C:\path\to\skill-router
+npm ci
+npm test
+npm run typecheck
+npm run build
+```
+
+构建产物是单文件 `dist/server.mjs`。如果本地已有构建产物，可以跳过构建。
+
+## 准备配置
+
+配置文件按以下优先级查找：
+
+1. `--config <path>`
+2. 环境变量 `SKILL_ROUTER_CONFIG`
+3. `<PLUGIN_DATA>/config.jsonc`（仅当 `PLUGIN_DATA` 已设置）
+4. `~/.config/skill-router/config.jsonc`
+
+设置了 `PLUGIN_DATA` 时，以 `<PLUGIN_DATA>/config.jsonc` 为准，不会再回退到 home 默认路径。找不到配置时返回 `CONFIG_ERROR`，不会猜测用户目录。
+
+最小配置：
+
+```jsonc
+{
+  "roots": [
+    {
+      "path": "~/.skills-manager/skills",
+      "label": "central",
+      "followSymlinks": true,
+      "allowedSymlinkTargets": [
+        "~/.matlab/agentic-toolkits/matlab/skills-catalog"
+      ]
+    }
+  ]
+}
+```
+
+`roots[].path` 和 `allowedSymlinkTargets` 支持 `~`；相对路径按配置文件所在目录解析。完整字段和默认值见 [配置参考](configuration.md)。
+
+## CLI
+
+```text
+skill-router mcp [--config <path>]
+skill-router search "<query>" [-k N] [--root <label>] [--json]
+skill-router locate <id> [--json]
+skill-router hint "<text>" [--json]
+skill-router hint --stdin-hook <codex|agy>
+skill-router status [--json] [--check-hosts]
+```
+
+`--config` 可以放在子命令前后任意位置。无子命令时默认进入 `mcp`。
+
+### search
+
+```powershell
+node dist/server.mjs search "zotero 批量打标签" -k 5 --config C:\path\to\config.jsonc
+node dist/server.mjs search "cuda 核函数 性能" --root central --json
+node dist/server.mjs search "" -k 10
+```
+
+- `-k` / `--limit`：正整数；实际返回数还会受 `search.maxLimit`（默认 15）限制。
+- `--root`：只搜索指定 label 的根目录。
+- 空查询（`""` 或 `"*"`）返回领域分组（`domains`），用于浏览索引概况。
+- 文本输出每条两行：`score  id  summary` 与缩进的 `path`。
+
+### locate
+
+```powershell
+node dist/server.mjs locate zotero-suite --json
+```
+
+返回 `id`、`name`、`version`、完整 `description`、`path`、`baseDir`、符号链接情况下的 `realPath` / `realBaseDir`、`sizeBytes`、`topLevelDirs`（单层 `readdir`）、`domain`、`manualOnly`、`root`。
+
+被 `exclude` 排除的技能仍可通过 `locate` 解析；普通搜索和领域分组不会返回它们。
+
+### status
+
+```powershell
+node dist/server.mjs status
+node dist/server.mjs status --json
+node dist/server.mjs status --check-hosts
+```
+
+- `status`：索引条目数、扫描数、索引数、排除数、符号链接数、坏链数、诊断和冲突。
+- `status --check-hosts`：逐个探测配置根目录和 `allowedSymlinkTargets`，输出包含 `ok` / `denied` / `missing` 的 JSON 数组；不会修改宿主配置。
+
+### hint
+
+```powershell
+node dist/server.mjs hint "帮我给文献批量打标签"
+node dist/server.mjs hint "今天天气怎么样"
+node dist/server.mjs hint "帮我给文献批量打标签" --json
+```
+
+双门控：`score >= hint.minScore`（默认 4.0）且 `coverage >= hint.minCoverage`（默认 0.5）。最多返回 2 条（`hint.limit` 运行时上限为 2），摘要最长 80 字。无命中时不输出，退出码 0。
+
+早退发生在扫描之前：文本短于 `hint.minQueryChars`（默认 8）、以 `/` 开头的命令、纯寒暄或确认，直接返回。
+
+`hint --json` 输出：
+
+```json
+{ "hits": [{ "id": "...", "summary": "...", "path": "...", "score": 12.3, "coverage": 0.8 }] }
+```
+
+### 退出码
+
+| 退出码 | 含义 |
+| --- | --- |
+| `0` | 成功（包括 hint 无命中、hook fail-open） |
+| `1` | 参数错误（缺 query/id、非法 limit、非法 `--stdin-hook` 等） |
+| `2` | 配置、扫描或目录错误（`CONFIG_ERROR` 等） |
+
+日志只写 stderr；`--json` 时 stdout 只有 JSON。hook 调用是 fail-open：配置/扫描错误时退出 0 且不输出，避免阻断宿主提问。
+
+## MCP
+
+启动 stdio server：
+
+```powershell
+node dist/server.mjs mcp --config C:\Users\<you>\.config\skill-router\config.jsonc
+```
+
+通用客户端配置：
+
+```jsonc
+{
+  "mcpServers": {
+    "skill-router": {
+      "command": "node",
+      "args": [
+        "C:/path/to/skill-router/dist/server.mjs",
+        "mcp",
+        "--config",
+        "C:/Users/<you>/.config/skill-router/config.jsonc"
+      ]
+    }
+  }
+}
+```
+
+连接后模型应：
+
+1. 在任务可能需要本地专门技能时调用 `search_skills`
+2. 从返回结果中选择技能，拿到绝对 `path`
+3. 用宿主自己的 read 工具打开 `SKILL.md`
+4. 已知 id 时改用 `locate_skill`
+
+`initialize` 的 `instructions` 会重复这个流程；工具带 `readOnlyHint`、`idempotentHint`、`destructiveHint: false`、`openWorldHint: false` 注解。
+
+服务端同时支持 legacy `<= 2025-11-25` 和现代 `2026-07-28`，每条连接固定一种协议代际。OpenCode 的 `protocol` 可设为 `auto`（默认探测现代协议后回退）、`legacy` 或 `2026-07-28`。细节见 [MCP 协议与工具契约](protocol.md)。
+
+## 在宿主里手动选择技能
+
+中央技能库不会被注册为宿主原生 skills root，所以 200+ 底层技能不会出现在原生技能选择器里；常驻的只有 `skill-router` bootstrap skill。
+
+- **OpenCode**：`@skill-router` 加载 bootstrap skill，或直接调用 `search_skills` / `locate_skill` direct 工具
+- **Agy**：`/skill-router`，或调用 `skill-router_router` 命名空间下的 MCP 工具
+- **Codex**：让模型调用 `search_skills` / `locate_skill`；可选 `UserPromptSubmit` hook 在每轮提示相关技能
+- **任意宿主**：用 CLI `search` / `locate` 拿到路径，再让模型读取
+
+宿主插件安装见 [宿主集成](hosts.md)。
+
+## 宿主 hook 可选
+
+一律使用 stdin JSON，禁止在命令行拼接 `"$PROMPT"`。
+
+### Codex `UserPromptSubmit`
+
+```powershell
+node dist/server.mjs hint --stdin-hook codex --config C:\path\to\config.jsonc
+```
+
+有命中时输出：
+
+```json
+{
+  "hookSpecificOutput": {
+    "hookEventName": "UserPromptSubmit",
+    "additionalContext": "[skill-router] ..."
+  }
+}
+```
+
+没有命中时不输出。Codex 会把以 `[` 开头的裸文本当作无效 JSON，因此这里必须输出对象。
+
+### Agy `PreInvocation`
+
+```powershell
+node dist/server.mjs hint --stdin-hook agy --config C:\path\to\config.jsonc
+```
+
+读取 `lastUserInput` 和 `invocationNum`，只在首轮（`invocationNum === 0`）注入：
+
+```json
+{ "injectSteps": [{ "systemMessage": { "systemMessage": "[skill-router] ..." } }] }
+```
+
+没有命中、非首轮或输入超长时输出 `{"injectSteps":[]}`。
+
+hook 不是必需的：MCP 的 `instructions` 和工具描述才是基础触发器。上线前应测量它对 Prompt Cache 的影响。
+
+## 权限
+
+宿主需要能读取：
+
+- 每个 `roots[].path`
+- 每个 `allowedSymlinkTargets` 目标
+
+例如：
+
+- `C:\Users\<you>\.skills-manager\skills`
+- `C:\Users\<you>\.matlab\agentic-toolkits\matlab\skills-catalog`
+
+路由器只读取技能目录项和 `SKILL.md` 的 frontmatter/前缀，不读取 `references/`、`scripts/`、`assets/` 正文。它不会注册原生技能根，也不会修改宿主配置。
+
+用 `status --check-hosts` 在接入前检查权限缺口。
+
+## 排错
+
+### `CONFIG_ERROR: Config file not found`
+
+按 `--config` → `SKILL_ROUTER_CONFIG` → `PLUGIN_DATA` → `~/.config/skill-router/config.jsonc` 的顺序检查。错误信息会列出实际搜索过的路径。
+
+### 搜索为空
+
+1. `status --json` 看 `indexed`、`excluded`、`diagnostics`
+2. 确认 `roots[].path` 存在且包含 `<skill>/SKILL.md`
+3. 检查 `exclude` 是否排除了目标技能（`locate` 仍可解析）
+4. 检查 `search.minScore` 是否过高
+5. `status --check-hosts` 检查宿主权限
+
+### 符号链接技能不可见
+
+确认 `followSymlinks` 为 true，且链接目标位于 `allowedSymlinkTargets` 内。越界链接会被安全校验拒绝。
+
+### Codex hook 不执行
+
+Codex 要求首次在 `/hooks`（或 Settings → Hooks）手工信任 hook；未信任的 hook 只会被列出。插件重建后还要重新 `codex plugin add`。
+
+### Agy hook 不注入
+
+Agy 只接受 `invocationNum === 0` 的首轮；检查 stdin JSON 是否包含 `lastUserInput` 和 `invocationNum`。
+
+### OpenCode 提示协议不兼容
+
+把 MCP 配置里的 `protocol` 改成 `auto` 或 `legacy`。现代协议固定为 `2026-07-28` 时，服务端不支持会直接连接失败。
+
+### 构建后宿主仍用旧 server
+
+Codex/Agy 会从缓存或安装目录加载副本。重新运行 `codex plugin add` 或 `agy plugin install`；OpenCode 插件目录也需要重新构建。
+
+## 自检清单
+
+```powershell
+npm test
+npm run typecheck
+node dist/server.mjs status --json
+node dist/server.mjs status --check-hosts
+node dist/server.mjs search "zotero 批量打标签" -k 5 --json
+node dist/server.mjs locate zotero-suite --json
+node dist/server.mjs hint "帮我给文献批量打标签"
+node dist/server.mjs hint "今天天气怎么样"
+```

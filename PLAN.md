@@ -139,7 +139,13 @@ skill-router/
 ├─ tsconfig.json
 ├─ .gitignore
 ├─ README.md
-├─ NOTICE                  # 若移植 lazy-se 代码则署名；纯重写也注明灵感来源
+├─ docs/
+│  ├─ usage.md            # 安装、CLI/MCP、hook、权限、排错
+│  ├─ configuration.md    # 配置发现与全部字段
+│  ├─ hosts.md            # Codex/Agy/OpenCode/Magpie 集成
+│  ├─ protocol.md         # 工具契约、双协议、错误语义
+│  └─ development.md      # 构建、测试、目录、发布
+├─ NOTICE                  # lazy-se / MCP SDK / zod 许可证归属
 ├─ PLAN.md
 ├─ data/
 │  └─ aliases.default.json # 38 组中英概念别名（构建期静态内联）
@@ -673,7 +679,7 @@ Measure-Command { node dist\server.mjs status --json | Out-Null }
 12. `index.ts` 分发
 13. `bun build --target=node` → `dist/server.mjs`；Node 26 e2e
 14. `bun build --compile` → `dist/skill-router.exe`（可选）
-15. `README.md`（MCP/CLI 配置示例、`hint` hook 示例；**不修改**宿主配置）
+15. `README.md` + `docs/`（快速开始、使用说明、配置、宿主、协议、开发；**不修改**宿主配置）
 
 **Phase 2 门控**：2 工具 schema ≤ 1,200 chars；`prompts/list` 不可用；30–50 条留出集 Top-5 达标、负样本不误报；`server.mjs` 独立运行；search/locate 无 body；`hint` 双门控正/负样本通过。
 
