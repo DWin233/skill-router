@@ -134,6 +134,22 @@ magpie library mcp add skill-router "node" "C:\path\to\skill-router\dist\server.
 
 底层技能不会进入原生列表是设计选择，避免首轮 token 随技能数量膨胀。
 
+## 技能调用技能
+
+skill-router 是 path-only 路由器，不会在服务端执行或嵌套调用 skill。`SKILL.md` 里要求“调用另一个 skill”时，实际流程是：
+
+1. 用 `locate_skill(id)` 或 `search_skills(query)` 解析目标
+2. 用宿主原生 read 工具读取返回的 `SKILL.md`
+3. 按该文件继续执行
+
+宿主差异：
+
+- **Codex**：没有通用 `Skill` 工具；只能按路径读取，或由用户显式触发。`disable-model-invocation: true` 的技能是 `manualOnly`，不会被模型自动触发。
+- **Agy**：主 Agent 可直接调用 `skill-router_router` 下的 MCP 工具；subagent 需要 MCP 权限（`inheritMcp` / `EnableMCPTools`），或由父 Agent 把下游路径写进 prompt。
+- **OpenCode**：直接调用 `search_skills` / `locate_skill`，或加载 `skill-router` bootstrap skill 后按同一流程。
+
+因此，“skill 调用 skill”是 Agent 逐级定位和读取，不是 skill-router 在服务端自动嵌套执行。
+
 ## 权限
 
 宿主需要能读取：

@@ -8,12 +8,15 @@ import { fileURLToPath } from "node:url";
 // and bootstrap skill, so a host can install it directly from a source tag.
 // dist/hosts/ is the assembled copy used by release zips and the local Codex
 // marketplace.
+//
+// Hosts always ship the public config template. A developer's personal
+// hosts/config.jsonc stays untracked and is passed explicitly with --config.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const HOSTS = path.join(ROOT, "hosts");
 const DIST = path.join(ROOT, "dist", "hosts");
 const SKILL = path.join(ROOT, "shared", "skills", "skill-router", "SKILL.md");
-const CONFIG = path.join(HOSTS, "config.jsonc");
+const CONFIG_TEMPLATE = path.join(HOSTS, "config.template.jsonc");
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version as string;
 
 function run(args: string[]): void {
@@ -57,7 +60,7 @@ function bundleServer(outfile: string): void {
 
 function addSharedSkillAndConfig(hostDir: string): void {
   copy(SKILL, path.join(hostDir, "skills", "skill-router", "SKILL.md"));
-  copy(CONFIG, path.join(hostDir, "config.jsonc"));
+  copy(CONFIG_TEMPLATE, path.join(hostDir, "config.jsonc"));
 }
 
 /** Keep host manifests on the root package version without reformatting them. */
@@ -82,7 +85,7 @@ syncVersion(path.join(agyDir, "plugin.json"));
 
 run([
   "build",
-  "hosts/opencode/src/plugin.ts",
+  "src/hosts/opencode.ts",
   "--target=node",
   "--format=esm",
   "--outfile",

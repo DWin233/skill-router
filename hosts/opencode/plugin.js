@@ -1,4 +1,4 @@
-// hosts/opencode/src/plugin.ts
+// src/hosts/opencode.ts
 import { readFileSync as readFileSync2 } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -2252,7 +2252,7 @@ class Catalog {
   }
 }
 
-// hosts/opencode/src/plugin.ts
+// src/hosts/opencode.ts
 var HINT_PREFIX = "[skill-router]";
 function configPath() {
   return process.env.SKILL_ROUTER_CONFIG?.trim() || fileURLToPath(new URL("./config.jsonc", import.meta.url));
@@ -2276,7 +2276,7 @@ function readArgs(input, tool) {
     throw new Error(`${tool}: arguments must be an object`);
   return input;
 }
-var plugin_default = {
+var opencode_default = {
   id: "skill-router",
   async setup(ctx) {
     const catalog = new Catalog(loadConfig(configPath()));
@@ -2385,5 +2385,5 @@ ${lines.join(`
   }
 };
 export {
-  plugin_default as default
+  opencode_default as default
 };

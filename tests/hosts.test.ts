@@ -277,13 +277,16 @@ test("opencode package exports a bundled plugin with no external imports", { ski
 });
 
 test("each package ships only the bootstrap skill, never a native root", { skip: buildSkip }, () => {
+  const template = fs.readFileSync(path.join(ROOT, "hosts", "config.template.jsonc"), "utf8");
   for (const host of ["codex", "agy", "opencode"]) {
     const root = path.join(HOSTS, host);
     assert.deepEqual(listDir(path.join(root, "skills")), ["skill-router"], `${host} skills root`);
     const skill = fs.readFileSync(path.join(root, "skills", "skill-router", "SKILL.md"), "utf8");
     assert.match(skill, /^---\r?\nname: skill-router\r?\n/);
+    assert.match(skill, /## Skill chaining/);
 
     const config = fs.readFileSync(path.join(root, "config.jsonc"), "utf8");
+    assert.equal(config, template, `${host} config must ship the public template`);
     assert.match(config, /"~\/\.skills-manager\/skills"/);
     assert.equal(config.includes(root.replaceAll("\\", "/")), false);
   }
@@ -298,6 +301,9 @@ test("source host directories are self-contained for direct install", { skip: bu
   assert.ok(fs.existsSync(path.join(ROOT, "hosts", "codex", "bin", "server.mjs")));
   assert.ok(fs.existsSync(path.join(ROOT, "hosts", "agy", "bin", "server.mjs")));
   assert.ok(fs.existsSync(path.join(ROOT, "hosts", "opencode", "plugin.js")));
+  assert.ok(fs.existsSync(path.join(ROOT, "src", "hosts", "opencode.ts")));
+  assert.equal(fs.existsSync(path.join(ROOT, "hosts", "opencode", "src")), false);
+  assert.equal(listDir(path.join(ROOT, "hosts", "opencode")).some((name) => name.endsWith(".ts")), false);
 });
 
 test("packaged codex server lists exactly the two read-only tools", { skip: buildSkip }, async () => {

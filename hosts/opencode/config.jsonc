@@ -1,22 +1,27 @@
 {
+  // Skill roots are scanned as <root>/<skill>/SKILL.md. `path` accepts `~`
+  // and relative paths (resolved against this file's directory).
   "roots": [
     {
       "path": "~/.skills-manager/skills",
       "label": "central",
       "followSymlinks": true,
-      "allowedSymlinkTargets": ["~/.matlab/agentic-toolkits/matlab/skills-catalog"]
+      "allowedSymlinkTargets": []
     }
   ],
-  "exclude": [
-    "grill-with-docs", "handoff", "implement-spec", "to-tickets", "to-spec",
-    "tdd", "grill-me", "wait-what", "prototype"
-  ],
-  "rules": {
-    "zotero-suite": ["zotero", "文献", "论文", "mineru", "笔记", "标签"],
-    "ncu-rep-analyzer": ["ncu", "cuda", "核函数", "性能分析", "瓶颈"],
-    "nature-figure": ["插图", "配图", "figure", "科研绘图", "论文插图", "scientific figure"]
-  },
-  "aliases": [["文献", "论文", "paper", "zotero", "citation"]],
-  "limits": { "maxDepth": 4, "maxSkills": 2000, "maxSkillBytes": 131072, "maxFrontmatterBytes": 8192, "refreshTtlMs": 30000 },
-  "hint": { "enabled": true, "limit": 2, "minScore": 4.0, "minCoverage": 0.5, "minQueryChars": 8, "minQueryTerms": 2, "maxSummaryChars": 80, "earlyExit": true }
+
+  // Hide these skill ids from search/hint; locate still resolves them.
+  // "exclude": ["skill-id"],
+
+  // Extra trigger words per skill id.
+  // "rules": { "skill-id": ["keyword", "别名"] },
+
+  // Synonym groups shared by query expansion and indexing.
+  // "aliases": [["summarize", "总结"]],
+
+  // Optional tuning blocks. Defaults are documented in docs/configuration.md.
+  // "search": {},
+  // "index": {},
+  // "limits": {},
+  // "hint": {}
 }

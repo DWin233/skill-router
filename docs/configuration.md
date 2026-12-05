@@ -13,6 +13,8 @@
 
 `PLUGIN_DATA` 由宿主插件设置。插件包内的 `config.jsonc` 只是首次运行的种子模板：当 `<PLUGIN_DATA>/config.jsonc` 不存在时，server 会复制模板；之后以 `<PLUGIN_DATA>/config.jsonc` 为准。存在显式 `--config` 或 `SKILL_ROUTER_CONFIG` 时不做种子复制。
 
+仓库只提交公共模板 `hosts/config.template.jsonc`，构建时复制为各宿主包的 `config.jsonc`。本机个人配置放在 `hosts/config.jsonc`（已加入 `.gitignore`），运行或自检时用 `--config hosts/config.jsonc` 显式指定。
+
 找不到配置时返回 `CONFIG_ERROR`，CLI 退出码为 `2`，MCP 进程写 stderr 后退出。
 
 ## 完整示例

@@ -163,11 +163,13 @@ skill-router/
 │  │  ├─ security.ts       # 扫描期 realpath 白名单、路径校验
 │  │  ├─ scanner.ts        # 多 root、ID 规范化、冲突、缓存
 │  │  └─ catalog.ts        # refresh / search / locate / hint / status（全 async）
-│  └─ adapters/
-│     ├─ mcp.ts            # JSON-RPC stdio 薄壳（2 工具）
-│     └─ cli.ts            # 参数解析与输出
-├─ hosts/                  # Phase 3 源模板
-├─ scripts/build-hosts.ts  # Phase 3
+│  ├─ adapters/
+│  │  ├─ mcp.ts            # JSON-RPC stdio 薄壳（2 工具）
+│  │  └─ cli.ts            # 参数解析与输出
+│  └─ hosts/
+│     └─ opencode.ts       # OpenCode V2 进程内插件源码
+├─ hosts/                  # 自包含宿主包（构建产物）
+├─ scripts/build-hosts.ts  # 刷新 hosts/* 并组装 dist/hosts/*
 └─ tests/
    ├─ config.test.ts
    ├─ frontmatter.test.ts
@@ -264,6 +266,7 @@ export interface Catalog {
 ## 4. 配置契约
 
 默认路径：`--config` > `SKILL_ROUTER_CONFIG` > `<PLUGIN_DATA>/config.jsonc`（设置了 PLUGIN_DATA 时为准）> `~/.config/skill-router/config.jsonc`。包内 `config.jsonc` 仅作为首次运行的种子模板复制到 `<PLUGIN_DATA>/config.jsonc`；OpenCode 插件仍使用包内配置或 `SKILL_ROUTER_CONFIG`。
+仓库只提交公共模板 `hosts/config.template.jsonc`；个人配置 `hosts/config.jsonc` 不入库，需要时用 `--config` 指定。
 缺配置时返回 `CONFIG_ERROR`（含查找路径），不猜测用户目录。
 
 ```jsonc

@@ -20,7 +20,7 @@ npm run build
 | `npm test` | `node --test` 全量测试 |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run build` | Bun 打包 `dist/server.mjs` |
-| `npm run build:hosts` | 刷新自包含 `hosts/{codex,agy,opencode}` 并组装 `dist/hosts/*` |
+| `npm run build:hosts` | 从 `hosts/config.template.jsonc` 刷新自包含 `hosts/{codex,agy,opencode}` 并组装 `dist/hosts/*` |
 | `npm run build:exe` | 可选单文件 exe（约 110 MB） |
 | `npm run verify` | 测试 + 类型检查 |
 
@@ -32,7 +32,8 @@ npm run build
 src/core/       config、frontmatter、scanner、security、text/rank、catalog、hint
 src/adapters/   MCP stdio server（官方 SDK v2）、CLI
 src/index.ts    入口（无参数/mcp -> MCP，否则 CLI）
-hosts/          Codex/Agy/OpenCode 自包含插件包（OpenCode 源码在 hosts/opencode/src）
+hosts/          Codex/Agy/OpenCode 自包含插件包；OpenCode 源码在 src/hosts/opencode.ts
+                config.template.jsonc 为公共模板；config.jsonc 为本地个人配置（不入库）
 scripts/        build-hosts.ts
 shared/skills/  bootstrap skill 源文件
 tests/          node --test 测试与 fixture
@@ -146,6 +147,6 @@ MCP 直连三模式（OpenCode）：
 7. Codex/Agy 实际调用 `search_skills` 返回路径
 8. OpenCode 三种 protocol 连接
 9. 检查 `dist/server.mjs` 体积与 `NOTICE`
-10. 提交；不要提交 `dist/`、`node_modules/`
+10. 提交；不要提交 `dist/`、`node_modules/`、`hosts/config.jsonc`（个人配置）
 
 完整设计决策和验收契约见 [PLAN.md](../PLAN.md)。

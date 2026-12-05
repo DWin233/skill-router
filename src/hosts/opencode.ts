@@ -8,9 +8,9 @@
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { loadConfig } from "../../../src/core/config.ts";
-import { Catalog } from "../../../src/core/catalog.ts";
-import type { SearchOptions } from "../../../src/core/types.ts";
+import { loadConfig } from "../core/config.ts";
+import { Catalog } from "../core/catalog.ts";
+import type { SearchOptions } from "../core/types.ts";
 
 const HINT_PREFIX = "[skill-router]";
 
