@@ -30,8 +30,14 @@ const config: Config = {
     {
       path: CENTRAL,
       label: "central",
-      followSymlinks: true,
-      allowedSymlinkTargets: [MATLAB_TARGET],
+      followSymlinks: false,
+      allowedSymlinkTargets: [],
+    },
+    {
+      path: MATLAB_TARGET,
+      label: "matlab",
+      followSymlinks: false,
+      allowedSymlinkTargets: [],
     },
   ],
   exclude: ["grill-with-docs", "handoff", "implement-spec", "to-tickets", "to-spec", "tdd", "grill-me", "wait-what", "prototype"],
