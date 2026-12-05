@@ -152,6 +152,59 @@ test("status --json remains unaffected", async () => {
   assert.equal(result.stdout.trim().startsWith("{"), true);
 });
 
+test("list --json returns searchable skills", async () => {
+  const result = await run(["list", "--json"]);
+  assert.equal(result.code, 0);
+  const payload = JSON.parse(result.stdout);
+  assert.equal(payload.total, 1);
+  assert.equal(payload.returned, 1);
+  assert.deepEqual(
+    payload.skills.map((skill: any) => skill.id),
+    ["demo"],
+  );
+  assert.equal(payload.skills[0].excluded, false);
+  assert.equal(payload.skills[0].path, "C:/skills/demo/SKILL.md");
+});
+
+test("list --all includes excluded skills", async () => {
+  const result = await run(["list", "--json", "--all"]);
+  assert.equal(result.code, 0);
+  const payload = JSON.parse(result.stdout);
+  assert.equal(payload.total, 2);
+  assert.equal(payload.returned, 2);
+  assert.deepEqual(
+    payload.skills.map((skill: any) => [skill.id, skill.excluded]),
+    [
+      ["demo", false],
+      ["hidden", true],
+    ],
+  );
+});
+
+test("list filters by root and domain", async () => {
+  const byRoot = await run(["list", "--json", "--root", "central"]);
+  assert.equal(byRoot.code, 0);
+  assert.equal(JSON.parse(byRoot.stdout).returned, 1);
+
+  const byDomain = await run(["list", "--json", "--domain", "general"]);
+  assert.equal(byDomain.code, 0);
+  assert.equal(JSON.parse(byDomain.stdout).returned, 1);
+
+  const none = await run(["list", "--json", "--root", "missing"]);
+  assert.equal(none.code, 0);
+  assert.equal(JSON.parse(none.stdout).returned, 0);
+});
+
+test("list prints TSV and rejects unknown arguments", async () => {
+  const result = await run(["list"]);
+  assert.equal(result.code, 0);
+  assert.match(result.stdout, /^demo\tcentral\tgeneral\tC:\/skills\/demo\/SKILL\.md$/m);
+
+  const bad = await run(["list", "extra"]);
+  assert.equal(bad.code, 1);
+  assert.match(bad.stderr, /unknown argument/);
+});
+
 test("unknown command exits 1", async () => {
   const result = await run(["nope"]);
   assert.equal(result.code, 1);

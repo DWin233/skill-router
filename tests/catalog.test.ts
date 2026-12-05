@@ -145,6 +145,49 @@ test("status reports entries/scanned/indexed/excluded", async () => {
   assert.equal(status.excluded, 1);
 });
 
+test("list returns searchable records sorted by id and marks excluded with --all", async () => {
+  const { catalog } = fixture();
+  const searchable = await catalog.list();
+  assert.equal(searchable.total, 4);
+  assert.equal(searchable.returned, 4);
+  assert.deepEqual(
+    searchable.skills.map((skill) => skill.id),
+    ["manual-only", "matlab-diagnose-parfor", "nature-figure", "zotero-suite"],
+  );
+  assert.equal(searchable.skills.some((skill) => skill.id === "excluded-skill"), false);
+
+  const all = await catalog.list({ includeExcluded: true });
+  assert.equal(all.total, 5);
+  assert.equal(all.returned, 5);
+  assert.deepEqual(
+    all.skills.map((skill) => [skill.id, skill.excluded]),
+    [
+      ["excluded-skill", true],
+      ["manual-only", false],
+      ["matlab-diagnose-parfor", false],
+      ["nature-figure", false],
+      ["zotero-suite", false],
+    ],
+  );
+});
+
+test("list filters by root and domain", async () => {
+  const { catalog } = fixture();
+  const byDomain = await catalog.list({ domain: "general" });
+  assert.ok(byDomain.skills.length > 0);
+  assert.ok(byDomain.skills.every((skill) => skill.domain === "general"));
+  assert.equal(byDomain.skills.some((skill) => skill.id === "excluded-skill"), false);
+
+  const allGeneral = await catalog.list({ domain: "general", includeExcluded: true });
+  assert.equal(allGeneral.skills.some((skill) => skill.id === "excluded-skill"), true);
+
+  const byRoot = await catalog.list({ root: "central" });
+  assert.equal(byRoot.returned, byRoot.total);
+  const none = await catalog.list({ root: "missing" });
+  assert.equal(none.total, 4);
+  assert.equal(none.returned, 0);
+});
+
 test("50 concurrent searches on a fresh catalog scan once", async () => {
   const { catalog } = fixture();
   assert.equal(catalog.scanCount, 0);

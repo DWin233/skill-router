@@ -98,6 +98,33 @@ const fake = {
       indexMs: 0,
     };
   },
+  async list(options?: { root?: string; domain?: string; includeExcluded?: boolean }) {
+    if (options?.root !== undefined && options.root !== "central") {
+      return { total: 2, returned: 0, skills: [] };
+    }
+    if (options?.domain !== undefined && options.domain !== "general") {
+      return { total: 2, returned: 0, skills: [] };
+    }
+    const skills = [
+      {
+        id: "demo",
+        root: "central",
+        domain: "general",
+        path: "C:/skills/demo/SKILL.md",
+        excluded: false,
+      },
+    ];
+    if (options?.includeExcluded) {
+      skills.push({
+        id: "hidden",
+        root: "central",
+        domain: "general",
+        path: "C:/skills/hidden/SKILL.md",
+        excluded: true,
+      });
+    }
+    return { total: options?.includeExcluded ? 2 : 1, returned: skills.length, skills };
+  },
   async refresh() {
     return { indexed: 1, diagnostics: [] };
   },

@@ -6,7 +6,7 @@
 - 本地 HTTP MCP daemon：默认 `127.0.0.1:47321`，MCP 端点是 `/mcp`，健康检查是 `/health`
 - daemon 由 Node.js 26 直接运行 TypeScript 源码，不需要构建；依赖从 `node_modules` 解析
 - 共享 daemon + 宿主 HTTP MCP 配置；可选 thin 宿主插件模板（不打包）
-- CLI：`mcp`、`serve`、`daemon start|stop|status|restart`、`install-skill`、`search`、`locate`、`hint`、`status`
+- CLI：`mcp`、`serve`、`daemon start|stop|status|restart`、`install-skill`、`search`、`locate`、`list`、`hint`、`status`
 - MCP 双协议：现代 `2026-07-28`（`server/discover` + 每请求 `_meta`）与 legacy `<= 2025-11-25`（`initialize` 握手）
 - 不修改宿主配置，不把中央技能库注册为宿主原生 skills root；索引只读取 `SKILL.md` 的 frontmatter 和正文前缀
 
@@ -116,6 +116,7 @@ node src/index.ts daemon start|status|stop|restart
 node src/index.ts install-skill --host <codex|agy|opencode|all> [--force]
 node src/index.ts search "<query>" [-k N] [--root <label>] [--json]
 node src/index.ts locate <id> [--json]
+node src/index.ts list [--json] [--root <label>] [--domain <name>] [--all]
 node src/index.ts hint "<text>" [--json]
 node src/index.ts hint --stdin-hook <codex|agy>
 node src/index.ts status [--json] [--check-hosts]

@@ -148,9 +148,30 @@ export interface StatusReport {
   indexMs: number;
 }
 
+export interface ListEntry {
+  id: string;
+  root: string;
+  domain: string;
+  path: string;
+  realPath?: string;
+  excluded: boolean;
+}
+
+export interface ListResponse {
+  total: number;
+  returned: number;
+  skills: ListEntry[];
+}
+
 export interface SearchOptions {
   limit?: number;
   root?: string;
+}
+
+export interface ListOptions {
+  root?: string;
+  domain?: string;
+  includeExcluded?: boolean;
 }
 
 export interface HintOptions {

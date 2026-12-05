@@ -405,6 +405,27 @@ export async function runCli(argv: string[], catalog: Catalog, config: Config): 
     return 0;
   }
 
+  if (command === "list") {
+    const root = takeFlag(args, ["--root"]);
+    const domain = takeFlag(args, ["--domain"]);
+    const includeExcluded = takeBoolean(args, "--all");
+    if (args.length > 0) throw new Error(`list: unknown argument: ${args[0]}`);
+    const response = await catalog.list({
+      ...(root !== undefined ? { root } : {}),
+      ...(domain !== undefined ? { domain } : {}),
+      ...(includeExcluded ? { includeExcluded: true } : {}),
+    });
+    if (wantJson) json(response);
+    else {
+      for (const skill of response.skills) {
+        out(
+          `${skill.id}\t${skill.root}\t${skill.domain}\t${skill.path}${skill.excluded ? "\texcluded" : ""}`,
+        );
+      }
+    }
+    return 0;
+  }
+
   throw new Error(`unknown command: ${command}`);
 }
 

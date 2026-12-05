@@ -52,6 +52,7 @@ CLI、stdio MCP 和 daemon 都直接运行 TypeScript 源码，不需要构建�
 skill-router mcp [--config <path>]
 skill-router search "<query>" [-k N] [--root <label>] [--json]
 skill-router locate <id> [--json]
+skill-router list [--json] [--root <label>] [--domain <name>] [--all]
 skill-router hint "<text>" [--json]
 skill-router hint --stdin-hook <codex|agy>
 skill-router status [--json] [--check-hosts]
@@ -81,6 +82,23 @@ node src/index.ts locate zotero-suite --json
 返回 `id`、`name`、`version`、完整 `description`、`path`、`baseDir`、符号链接情况下的 `realPath` / `realBaseDir`、`sizeBytes`、`topLevelDirs`（单层 `readdir`）、`domain`、`manualOnly`、`root`。
 
 被 `exclude` 排除的技能仍可通过 `locate` 解析；普通搜索和领域分组不会返回它们。
+
+### list
+
+```powershell
+node src/index.ts list
+node src/index.ts list --json
+node src/index.ts list --root matlab-ai-and-statistics
+node src/index.ts list --domain matlab --json
+node src/index.ts list --all --json
+```
+
+- 默认只列 searchable 记录（受 `exclude` 影响）；`--all` 包含被排除的技能，并标记 `excluded`。
+- `--root` 按 root 的 `label` 过滤；`--domain` 按 domain 过滤。
+- 文本输出是 TSV：`id`、`root`、`domain`、`path`；`--all` 时被排除的记录末尾多一个 `excluded` 列。
+- `--json` 输出：`{ "total", "returned", "skills": [{ "id", "root", "domain", "path", "realPath"?, "excluded" }] }`。
+- `total` 是过滤前的候选数（`--all` 时为全部记录，否则为 searchable）；`returned` 是过滤后的条数。
+- 这是 CLI 能力，不增加 MCP 工具；MCP 仍只有 `search_skills` 与 `locate_skill`。
 
 ### status
 

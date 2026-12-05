@@ -21,6 +21,7 @@ npm run typecheck
 | `node src/index.ts serve` | 前台启动本地 HTTP MCP daemon（Node 26 直接运行 TS，无需构建） |
 | `node src/index.ts daemon start\|status\|stop\|restart` | 后台 daemon 生命周期 |
 | `node src/index.ts install-skill --host ...` | 安装 bootstrap skill 到宿主 skills 目录 |
+| `node src/index.ts list` | 列出索引中的技能（`--json`、`--root`、`--domain`、`--all`） |
 | `powershell -File scripts\install-hosts.ps1` | 渲染 thin 宿主插件模板并打印安装命令（也可 `npm run install:hosts`；不修改宿主配置） |
 | `npm run build:exe` | 可选单文件 exe（约 110 MB） |
 | `npm run verify` | 测试 + 类型检查 |

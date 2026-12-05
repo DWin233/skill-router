@@ -10,6 +10,8 @@ import type {
   Diagnostic,
   HintHit,
   HintOptions,
+  ListOptions,
+  ListResponse,
   SearchHit,
   SearchOptions,
   SearchResponse,
@@ -463,6 +465,24 @@ export class Catalog {
       diagnostics: this.diagnostics,
       indexMs: this.indexMs,
     };
+  }
+
+  async list(options: ListOptions = {}): Promise<ListResponse> {
+    await this.ensureFresh();
+    const source = options.includeExcluded ? [...this.records.values()] : this.searchable;
+    const skills = source
+      .filter((record) => options.root === undefined || record.root === options.root)
+      .filter((record) => options.domain === undefined || record.domain === options.domain)
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map((record) => ({
+        id: record.id,
+        root: record.root,
+        domain: record.domain,
+        path: record.skillPath,
+        ...(record.realSkillPath !== record.skillPath ? { realPath: record.realSkillPath } : {}),
+        excluded: this.excluded.has(record.id),
+      }));
+    return { total: source.length, returned: skills.length, skills };
   }
 
   async refresh(force = false): Promise<{ indexed: number; diagnostics: Diagnostic[] }> {
