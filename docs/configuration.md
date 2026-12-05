@@ -11,9 +11,11 @@
 | 3 | `<PLUGIN_DATA>/config.jsonc` | 仅在 `PLUGIN_DATA` 已设置时使用；缺失时不再回退 |
 | 4 | `~/.config/skill-router/config.jsonc` | 默认路径 |
 
-`PLUGIN_DATA` 由宿主插件设置。插件包内的 `config.jsonc` 只是首次运行的种子模板：当 `<PLUGIN_DATA>/config.jsonc` 不存在时，server 会复制模板；之后以 `<PLUGIN_DATA>/config.jsonc` 为准。存在显式 `--config` 或 `SKILL_ROUTER_CONFIG` 时不做种子复制。
+`PLUGIN_DATA` 由宿主环境设置。首次运行且 `<PLUGIN_DATA>/config.jsonc` 不存在时，server 会从公共模板 `shared/config.template.jsonc` 复制一份；之后以 `<PLUGIN_DATA>/config.jsonc` 为准。存在显式 `--config` 或 `SKILL_ROUTER_CONFIG` 时不做种子复制。
 
-仓库只提交公共模板 `hosts/config.template.jsonc`，构建时复制为各宿主包的 `config.jsonc`。本机个人配置放在 `hosts/config.jsonc`（已加入 `.gitignore`），运行或自检时用 `--config hosts/config.jsonc` 显式指定。
+仓库只提交公共模板 `shared/config.template.jsonc`。默认个人配置是 `~/.config/skill-router/config.jsonc`；运行或自检时也可以用 `--config <path>` 显式指定别的文件。
+
+thin 宿主插件（`hosts/*` 模板渲染后）通过 `mcp.json` / `mcp_config.json` 里的 `SKILL_ROUTER_CONFIG` 指向个人配置（默认 `~/.config/skill-router/config.jsonc`）；仓库不提供 `hosts/*/config.jsonc`。
 
 找不到配置时返回 `CONFIG_ERROR`，CLI 退出码为 `2`，MCP 进程写 stderr 后退出。
 
@@ -241,4 +243,4 @@
 }
 ```
 
-接入前运行 `node dist/server.mjs status --check-hosts` 验证权限。
+接入前运行 `node src/index.ts status --check-hosts` 验证权限。

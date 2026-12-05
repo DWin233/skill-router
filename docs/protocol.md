@@ -150,7 +150,7 @@
 - `StdioServerTransport` 的 `maxBufferSize` 设为 1 MB。
 - legacy `initialize` 的 `capabilities` / `clientInfo` 由适配层在 SDK 校验前补默认值；显式传入的非法值不会被覆盖。
 - `runMcp(catalog, streams?)` 保留自定义 Readable/Writable 入口，便于进程内测试。
-- 依赖和 zod 在构建期打包进 `dist/server.mjs`，运行时不依赖 `node_modules`。
+- 依赖和 zod 从 `node_modules` 解析；可选的单文件 exe（`npm run build:exe`）会把它们打包进去。
 
 ## 互操作验证
 

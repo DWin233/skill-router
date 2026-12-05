@@ -1,11 +1,10 @@
 # 使用说明
 
-本文覆盖从零开始使用 skill-router 的完整流程：准备配置、CLI 自检、MCP 接入、宿主内手动选择、可选 hint hook 和排错。配置字段细节见 [配置参考](configuration.md)，宿主插件安装见 [宿主集成](hosts.md)，协议与工具返回结构见 [MCP 协议与工具契约](protocol.md)。
+本文覆盖从零开始使用 skill-router 的完整流程：准备配置、CLI 自检、MCP 接入、宿主内手动选择、可选 hint hook 和排错。配置字段细节见 [配置参考](configuration.md)，宿主接入见 [宿主集成](hosts.md)，协议与工具返回结构见 [MCP 协议与工具契约](protocol.md)。
 
 ## 前置条件
 
 - Node.js 26+
-- 从源码构建时需要 Bun（`npm run build` 内部调用 `bun build`）
 - 技能目录中每个技能是一个子目录，包含 `SKILL.md`
 
 ```powershell
@@ -13,10 +12,9 @@ cd C:\path\to\skill-router
 npm ci
 npm test
 npm run typecheck
-npm run build
 ```
 
-构建产物是单文件 `dist/server.mjs`。如果本地已有构建产物，可以跳过构建。
+CLI、stdio MCP 和 daemon 都直接运行 TypeScript 源码，不需要构建；依赖从 `node_modules` 解析。
 
 ## 准备配置
 
@@ -64,9 +62,9 @@ skill-router status [--json] [--check-hosts]
 ### search
 
 ```powershell
-node dist/server.mjs search "zotero 批量打标签" -k 5 --config C:\path\to\config.jsonc
-node dist/server.mjs search "cuda 核函数 性能" --root central --json
-node dist/server.mjs search "" -k 10
+node src/index.ts search "zotero 批量打标签" -k 5 --config C:\path\to\config.jsonc
+node src/index.ts search "cuda 核函数 性能" --root central --json
+node src/index.ts search "" -k 10
 ```
 
 - `-k` / `--limit`：正整数；实际返回数还会受 `search.maxLimit`（默认 15）限制。
@@ -77,7 +75,7 @@ node dist/server.mjs search "" -k 10
 ### locate
 
 ```powershell
-node dist/server.mjs locate zotero-suite --json
+node src/index.ts locate zotero-suite --json
 ```
 
 返回 `id`、`name`、`version`、完整 `description`、`path`、`baseDir`、符号链接情况下的 `realPath` / `realBaseDir`、`sizeBytes`、`topLevelDirs`（单层 `readdir`）、`domain`、`manualOnly`、`root`。
@@ -87,9 +85,9 @@ node dist/server.mjs locate zotero-suite --json
 ### status
 
 ```powershell
-node dist/server.mjs status
-node dist/server.mjs status --json
-node dist/server.mjs status --check-hosts
+node src/index.ts status
+node src/index.ts status --json
+node src/index.ts status --check-hosts
 ```
 
 - `status`：索引条目数、扫描数、索引数、排除数、符号链接数、坏链数、诊断和冲突。
@@ -98,9 +96,9 @@ node dist/server.mjs status --check-hosts
 ### hint
 
 ```powershell
-node dist/server.mjs hint "帮我给文献批量打标签"
-node dist/server.mjs hint "今天天气怎么样"
-node dist/server.mjs hint "帮我给文献批量打标签" --json
+node src/index.ts hint "帮我给文献批量打标签"
+node src/index.ts hint "今天天气怎么样"
+node src/index.ts hint "帮我给文献批量打标签" --json
 ```
 
 双门控：`score >= hint.minScore`（默认 4.0）且 `coverage >= hint.minCoverage`（默认 0.5）。最多返回 2 条（`hint.limit` 运行时上限为 2），摘要最长 80 字。无命中时不输出，退出码 0。
@@ -128,7 +126,7 @@ node dist/server.mjs hint "帮我给文献批量打标签" --json
 启动 stdio server：
 
 ```powershell
-node dist/server.mjs mcp --config C:\Users\<you>\.config\skill-router\config.jsonc
+node src/index.ts mcp --config C:\Users\<you>\.config\skill-router\config.jsonc
 ```
 
 通用客户端配置：
@@ -139,7 +137,7 @@ node dist/server.mjs mcp --config C:\Users\<you>\.config\skill-router\config.jso
     "skill-router": {
       "command": "node",
       "args": [
-        "C:/path/to/skill-router/dist/server.mjs",
+        "C:/path/to/skill-router/src/index.ts",
         "mcp",
         "--config",
         "C:/Users/<you>/.config/skill-router/config.jsonc"
@@ -169,7 +167,7 @@ node dist/server.mjs mcp --config C:\Users\<you>\.config\skill-router\config.jso
 - **Codex**：让模型调用 `search_skills` / `locate_skill`；可选 `UserPromptSubmit` hook 在每轮提示相关技能
 - **任意宿主**：用 CLI `search` / `locate` 拿到路径，再让模型读取
 
-宿主插件安装见 [宿主集成](hosts.md)。
+宿主接入方式见 [宿主集成](hosts.md)；需要随插件分发 bootstrap skill 或 hook 时，用 thin 插件模板（不打包，`scripts/install-hosts.ps1`）。
 
 ## 宿主 hook 可选
 
@@ -178,7 +176,7 @@ node dist/server.mjs mcp --config C:\Users\<you>\.config\skill-router\config.jso
 ### Codex `UserPromptSubmit`
 
 ```powershell
-node dist/server.mjs hint --stdin-hook codex --config C:\path\to\config.jsonc
+node src/index.ts hint --stdin-hook codex --config C:\path\to\config.jsonc
 ```
 
 有命中时输出：
@@ -197,7 +195,7 @@ node dist/server.mjs hint --stdin-hook codex --config C:\path\to\config.jsonc
 ### Agy `PreInvocation`
 
 ```powershell
-node dist/server.mjs hint --stdin-hook agy --config C:\path\to\config.jsonc
+node src/index.ts hint --stdin-hook agy --config C:\path\to\config.jsonc
 ```
 
 读取 `lastUserInput` 和 `invocationNum`，只在首轮（`invocationNum === 0`）注入：
@@ -246,7 +244,7 @@ hook 不是必需的：MCP 的 `instructions` 和工具描述才是基础触发�
 
 ### Codex hook 不执行
 
-Codex 要求首次在 `/hooks`（或 Settings → Hooks）手工信任 hook；未信任的 hook 只会被列出。插件重建后还要重新 `codex plugin add`。
+Codex 要求首次在 `/hooks`（或 Settings → Hooks）手工信任 hook；未信任的 hook 只会被列出。
 
 ### Agy hook 不注入
 
@@ -256,19 +254,15 @@ Agy 只接受 `invocationNum === 0` 的首轮；检查 stdin JSON 是否包含 `
 
 把 MCP 配置里的 `protocol` 改成 `auto` 或 `legacy`。现代协议固定为 `2026-07-28` 时，服务端不支持会直接连接失败。
 
-### 构建后宿主仍用旧 server
-
-Codex/Agy 会从缓存或安装目录加载副本。重新运行 `codex plugin add` 或 `agy plugin install`；OpenCode 插件目录也需要重新构建。
-
 ## 自检清单
 
 ```powershell
 npm test
 npm run typecheck
-node dist/server.mjs status --json
-node dist/server.mjs status --check-hosts
-node dist/server.mjs search "zotero 批量打标签" -k 5 --json
-node dist/server.mjs locate zotero-suite --json
-node dist/server.mjs hint "帮我给文献批量打标签"
-node dist/server.mjs hint "今天天气怎么样"
+node src/index.ts status --json
+node src/index.ts status --check-hosts
+node src/index.ts search "zotero 批量打标签" -k 5 --json
+node src/index.ts locate zotero-suite --json
+node src/index.ts hint "帮我给文献批量打标签"
+node src/index.ts hint "今天天气怎么样"
 ```

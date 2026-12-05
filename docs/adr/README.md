@@ -8,3 +8,4 @@
 | [0002](0002-two-tool-contract.md) | 固定两个工具与共享工具契约 |
 | [0003](0003-trigger-architecture.md) | 渐进披露触发层，不注册原生技能根 |
 | [0004](0004-config-template.md) | 公共配置模板与个人配置分离 |
+| [0005](0005-remove-host-bundles.md) | 移除宿主插件包构建产物，保留 thin 模板 |
