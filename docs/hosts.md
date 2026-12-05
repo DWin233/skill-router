@@ -50,7 +50,7 @@ agy plugin validate --strict dist\hosts\agy
 agy plugin install dist\hosts\agy
 
 # 或从 GitHub tag 的插件子目录安装（仓库内 hosts/agy 已自包含）
-agy plugin install https://github.com/DWin233/skill-router/tree/v0.1.0-rc.1/hosts/agy
+agy plugin install https://github.com/DWin233/skill-router/tree/v0.1.0-rc.2/hosts/agy
 ```
 
 注意事项：

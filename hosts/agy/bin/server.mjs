@@ -24397,7 +24397,7 @@ function toError(value) {
 // package.json
 var package_default = {
   name: "skill-router",
-  version: "0.1.0-rc.1",
+  version: "0.1.0-rc.2",
   private: true,
   type: "module",
   description: "Path-only local skill router: MCP stdio + CLI",
