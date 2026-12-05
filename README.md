@@ -1,35 +1,35 @@
 # Skill Router
 
-Path-only local skill router for coding agents. It indexes local `SKILL.md` files and returns absolute paths; it never returns file contents. The host reads the path with its own file tools.
+面向编码代理的 path-only 本地技能路由器。它索引本地 `SKILL.md` 文件，只返回绝对路径，不返回文件正文；正文由宿主用自己的文件工具读取。
 
-- Two read-only MCP tools: `search_skills`, `locate_skill`
-- CLI: `mcp`, `search`, `locate`, `hint`, `status`
-- Zero runtime dependencies (Node 26 built-ins only)
-- MCP stdio, legacy protocol `<= 2025-11-25` (protocol `2026-07-28` is rejected explicitly)
+- 2 个只读 MCP 工具：`search_skills`、`locate_skill`
+- CLI：`mcp`、`search`、`locate`、`hint`、`status`
+- 零运行时依赖（仅使用 Node 26 内置模块）
+- MCP stdio，只实现 legacy 协议 `<= 2025-11-25`；显式请求 `2026-07-28` 会明确失败（原因见 [MCP 协议版本](#mcp-协议版本)）
 
-## Quick start
+## 快速开始
 
 ```powershell
 cd C:\path\to\skill-router
 npm install
 npm test
 npm run typecheck
-npm run build          # dist/server.mjs (requires Bun)
+npm run build          # dist/server.mjs（需要 Bun）
 npm run build:hosts    # dist/hosts/{codex,agy,opencode}
 ```
 
-`npm run build` uses Bun (`bun build --target=node`); install Bun or use a checked-in `dist/server.mjs` if you do not want to build.
+`npm run build` 使用 Bun（`bun build --target=node`）。不想构建时，也可以直接使用仓库中已有的 `dist/server.mjs`。
 
-Optional single-file build (Bun):
+可选单文件构建（Bun）：
 
 ```powershell
 bun run build:mcp      # dist/server.mjs
-bun run build:exe      # dist/skill-router.exe (~110 MB, only for machines without Node 26)
+bun run build:exe      # dist/skill-router.exe（约 110 MB，仅用于没有 Node 26 的机器）
 ```
 
-## Configuration
+## 配置
 
-Default path order: `--config <path>` > `SKILL_ROUTER_CONFIG` > `~/.config/skill-router/config.jsonc`. A missing config is a `CONFIG_ERROR`; the router never guesses user directories.
+默认查找顺序：`--config <path>` > `SKILL_ROUTER_CONFIG` > `~/.config/skill-router/config.jsonc`。找不到配置会返回 `CONFIG_ERROR`；路由器不会猜测用户目录。
 
 ```jsonc
 {
@@ -77,19 +77,19 @@ Default path order: `--config <path>` > `SKILL_ROUTER_CONFIG` > `~/.config/skill
 }
 ```
 
-`exclude` entries are skill ids. Excluded skills never appear in ordinary search results or domain buckets, but `locate_skill` still resolves them and an explicit `@id` query can still return one. `hint` never recommends `disable-model-invocation: true` skills.
+`exclude` 的条目是技能 id。被排除的技能不会出现在普通搜索结果或领域分组里，但 `locate_skill` 仍能解析它们，显式 `@id` 查询也仍可返回。`hint` 永远不会推荐 `disable-model-invocation: true` 的技能。
 
 ## MCP
 
 ```powershell
 node dist/server.mjs mcp --config C:\path\to\config.jsonc
-# or, since no subcommand means mcp:
+# 不写子命令时默认也是 mcp：
 node dist/server.mjs --config C:\path\to\config.jsonc
 ```
 
-`initialize` returns `instructions` telling the model to call `search_skills` and then read the returned path natively. Tools expose annotations `readOnlyHint`, `idempotentHint`, `destructiveHint: false`, `openWorldHint: false`.
+`initialize` 返回的 `instructions` 会提示模型先调用 `search_skills`，再用自己的原生读取工具打开返回的路径。工具带有注解 `readOnlyHint`、`idempotentHint`、`destructiveHint: false`、`openWorldHint: false`。
 
-`search_skills` returns:
+`search_skills` 返回：
 
 ```json
 {
@@ -109,9 +109,19 @@ node dist/server.mjs --config C:\path\to\config.jsonc
 }
 ```
 
-`locate_skill` returns `id`, `name`, `version`, full `description`, `path`, `baseDir`, `realPath`/`realBaseDir` when the skill is a symlink, `sizeBytes`, `topLevelDirs` (one-level `readdir`, never recursive), `domain`, `manualOnly`, and `root`.
+`locate_skill` 返回 `id`、`name`、`version`、完整 `description`、`path`、`baseDir`、符号链接情况下的 `realPath`/`realBaseDir`、`sizeBytes`、`topLevelDirs`（只做一层 `readdir`，绝不递归）、`domain`、`manualOnly` 和 `root`。
 
-Neither tool returns `body`, file contents, a recursive file list, or paths supplied by the caller.
+两个工具都不会返回 `body`、文件正文、递归文件列表，也不会读取调用方传入的任意路径。
+
+### MCP 协议版本
+
+服务端是手写的 legacy JSON-RPC：必须先完成 `initialize` 握手，之后才接受 `tools/list` 和 `tools/call`；`initialize` 回显的 `protocolVersion` 就是服务端实际实现的版本。
+
+`2026-07-28` 是 OpenCode 提供的可选新协议（配置项 `protocol: "2026-07-28"`），它的握手与会话语义和 legacy 不同。本项目没有实现这些语义。如果把 `2026-07-28` 原样回显，客户端会以为服务端支持新协议，后续调用可能以更难定位的方式失败；因此只在客户端**显式**请求该版本时返回 `-32602`，错误信息同时包含请求版本和实际支持的上限 `2025-11-25`。
+
+未知版本或缺失版本会回落到 `2025-11-25`，不会报错。OpenCode 默认使用 `legacy`；`auto` 在探测新协议失败后也会回退到 legacy。需要跳过探测时，在 OpenCode 的 MCP 配置里设置 `"protocol": "legacy"`。
+
+如果将来必须支持 `2026-07-28`，需要实现新的握手与工具语义并补齐测试，而不是只把版本号加进白名单。
 
 ## CLI
 
@@ -124,46 +134,46 @@ skill-router hint --stdin-hook <codex|agy> [--json]
 skill-router status [--json] [--check-hosts]
 ```
 
-- `search`: summary is at most 240 chars; `limit` is clamped to 1..15.
-- `hint`: dual gate `score >= 4.0 && coverage >= 0.50`, at most 2 hits, at most 80 chars summary. Text output is one line per hit: `[skill-router] <id> may apply — <summary> — <path>`. No hit prints nothing and exits 0.
-- `hint --json`: `{"hits":[{"id","summary","path","score","coverage"}]}`.
-- `hint --stdin-hook` is fail-open: config/scan errors exit 0 with no output, over-limit input does the same for Codex while Agy receives an empty `injectSteps`. A broken hook can never block a prompt. An invalid `--stdin-hook` value is still a normal exit 1.
-- `hint` early exit (before any scan): text shorter than 8 chars, a `/command`, or pure greeting/acknowledgement.
-- `status --check-hosts`: reports `ok`/`denied`/`missing` for each configured root and symlink target. It does not modify host configuration.
-- Exit codes: `0` success, `1` argument error, `2` configuration or scan error. Logs go to stderr; `--json` keeps stdout machine-readable.
+- `search`：`summary` 最长 240 字；`limit` 会被限制在 1..15。
+- `hint`：双重门控 `score >= 4.0 && coverage >= 0.50`，最多 2 条，摘要最长 80 字。文本输出每条一行：`[skill-router] <id> may apply — <summary> — <path>`。没有命中时不输出，退出码 0。
+- `hint --json`：`{"hits":[{"id","summary","path","score","coverage"}]}`。
+- `hint --stdin-hook` 采用 fail-open：配置/扫描错误时退出 0 且不输出；超长输入对 Codex 同样静默，对 Agy 返回空的 `injectSteps`。坏掉的 hook 不会阻断用户提问。非法的 `--stdin-hook` 取值仍然是正常的退出码 1。
+- `hint` 早退（发生在任何扫描之前）：文本短于 8 字、`/` 命令、纯寒暄或确认。
+- `status --check-hosts`：逐个报告配置根目录和符号链接目标是 `ok`、`denied` 还是 `missing`，不会修改宿主配置。
+- 退出码：`0` 成功，`1` 参数错误，`2` 配置或扫描错误。日志写 stderr；`--json` 保持 stdout 为机器可读格式。
 
-### Host hooks (optional)
+### 宿主 hook（可选）
 
-Use stdin JSON, never `"$PROMPT"` on the command line.
+一律使用 stdin JSON，禁止在命令行拼接 `"$PROMPT"`。
 
-Codex `UserPromptSubmit`:
+Codex `UserPromptSubmit`：
 
 ```powershell
 node dist/server.mjs hint --stdin-hook codex --config C:\path\to\config.jsonc
 ```
 
-The Codex path prints `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"..."}}`; a bare line starting with `[` would be parsed as invalid JSON and fail the hook.
+Codex 路径输出 `{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"..."}}`。如果直接输出以 `[` 开头的裸文本，Codex 会把它当作无效 JSON，整个 hook 会被判定失败。
 
-Agy `PreInvocation`: the router reads `lastUserInput` and `invocationNum`, injects only on the first invocation (`invocationNum === 0`, the counter is 0-based), and prints `{"injectSteps":[{"systemMessage":{"systemMessage":"..."}}]}`.
+Agy `PreInvocation`：路由器读取 `lastUserInput` 和 `invocationNum`，只在首轮注入（`invocationNum === 0`，计数器从 0 开始），输出 `{"injectSteps":[{"systemMessage":{"systemMessage":"..."}}]}`。
 
 ```powershell
 node dist/server.mjs hint --stdin-hook agy --config C:\path\to\config.jsonc
 ```
 
-No hook is required: the MCP `instructions` and tool descriptions are the baseline trigger. Hooks are an optional enhancement and should be measured for prompt-cache impact.
+hook 不是必需的：MCP 的 `instructions` 和工具描述才是基础触发器。hook 只是可选增强，上线前应测量它对 Prompt Cache 的影响。
 
-## Permissions
+## 权限
 
-The host needs read access to both the logical root and every symlink target, for example:
+宿主需要能读取逻辑根目录以及每个符号链接目标，例如：
 
 - `C:\Users\<you>\.skills-manager\skills`
 - `C:\Users\<you>\.matlab\agentic-toolkits\matlab\skills-catalog`
 
-The router does not register these as native skill roots, does not modify host configuration, and does not read `references/`, `scripts/`, or asset contents.
+路由器不会把这些目录注册为宿主原生技能根，不会修改宿主配置，也不会读取 `references/`、`scripts/` 或资源文件的内容。
 
-## Host packages (Phase 3)
+## 宿主插件包（Phase 3）
 
-`npm run build:hosts` writes three self-contained packages plus a local Codex marketplace. Each ships the same config, the same bootstrap skill, and a bundled Node server (OpenCode embeds the catalog in-process). None registers the central library as a native skills root, and the build touches no host configuration.
+`npm run build:hosts` 会生成三个自包含的插件包和一个本地 Codex marketplace。每个包都带同一份配置、同一个 bootstrap skill 和打包后的 Node server（OpenCode 版本在进程内直接嵌入 catalog）。它们都不会把中央库注册为原生技能根，构建过程也不会改动任何宿主配置。
 
 ```text
 dist/hosts/codex/     plugin.json + mcp.json + hooks/hooks.json + bin/server.mjs + skills/
@@ -172,7 +182,7 @@ dist/hosts/opencode/  package.json + dist/plugin.js + skills/
 dist/hosts/codex-marketplace/  .agents/plugins/marketplace.json + plugins/skill-router/
 ```
 
-Every package includes its own `config.jsonc` with `~` paths; the server and hook commands pass it explicitly, so nothing depends on the caller's working directory.
+每个包都有自己的 `config.jsonc`，其中使用 `~` 路径；server 和 hook 命令都会显式传入该配置，因此不依赖调用方的工作目录。
 
 ### Codex
 
@@ -181,7 +191,7 @@ codex plugin marketplace add C:\path\to\skill-router\dist\hosts\codex-marketplac
 codex plugin add skill-router@skill-router-local
 ```
 
-Installed plugins load from the Codex cache; re-run `codex plugin add` after a rebuild. Trust the `UserPromptSubmit` hook once via `/hooks` (or Settings → Hooks); untrusted hooks are listed but not executed. Use `/mcp` to verify plugin-provided servers (`codex mcp list` does not list them). Read-only sandbox mode already allows reading both catalogs, and plugin MCP servers run outside the sandbox.
+安装后的插件从 Codex 缓存加载；重新构建后需要再次执行 `codex plugin add`。`UserPromptSubmit` hook 需要在 `/hooks`（或 Settings → Hooks）里手工信任一次；未信任的 hook 只会被列出，不会执行。用 `/mcp` 验证插件提供的 server（`codex mcp list` 不会列出插件内的 server）。只读沙箱模式本身已允许读取两个目录，而插件 MCP server 运行在沙箱之外。
 
 ### Agy
 
@@ -190,29 +200,29 @@ agy plugin validate --strict dist\hosts\agy
 agy plugin install dist\hosts\agy
 ```
 
-`mcp_config.json` exposes the server as `skill-router_router` with both tools eager. Grant reads for both catalogs in `~/.gemini/config/config.json` (see Permissions). Do not use `--add-dir` and do not add the central library to `~/.gemini/config/skills.json`.
+`mcp_config.json` 把 server 暴露为 `skill-router_router`，两个工具都设为 eager。需要在 `~/.gemini/config/config.json` 中为两个目录授予读权限（见“权限”）。不要使用 `--add-dir`，也不要把中央库写进 `~/.gemini/config/skills.json`。
 
 ### OpenCode V2
 
-Add the package directory to `plugins`:
+把包目录加入 `plugins`：
 
 ```jsonc
 { "plugins": ["C:/path/to/skill-router/dist/hosts/opencode"] }
 ```
 
-The plugin exports `{ id: "skill-router", setup }`, registers `search_skills`/`locate_skill` as direct tools (`codemode: false`), embeds one skill, and appends up to two hint lines (the configured limit) per prompt. Set `SKILL_ROUTER_HINT=0` to disable the prompt hook. Verify with `opencode api GET /api/plugin` and `/api/skill`: exactly one added skill and two added tools, with no per-skill growth from the central library.
+插件默认导出 `{ id: "skill-router", setup }`，把 `search_skills`/`locate_skill` 注册为 direct 工具（`codemode: false`），嵌入一个 skill，并在每轮 prompt 末尾追加最多两行提示（受配置 `limit` 约束）。设置 `SKILL_ROUTER_HINT=0` 可以关闭 prompt hook。用 `opencode api GET /api/plugin` 和 `/api/skill` 验证：只新增一个 skill 和两个工具，不会因中央库大小产生逐技能增长。
 
-### Magpie (Phase 4, not applied)
+### Magpie（Phase 4，尚未执行）
 
-After the host packages are accepted, the library command would be:
+宿主插件包验收通过后，库命令是：
 
 ```powershell
 magpie library mcp add skill-router "node" "C:\path\to\skill-router\dist\server.mjs" "mcp" "--config" "C:\Users\<you>\.config\skill-router\config.jsonc" agents=codex,agy,opencode idle=300
 ```
 
-This repo does not run it and does not modify `~/.config/magpie/library.json`.
+本仓库不会执行该命令，也不会修改 `~/.config/magpie/library.json`。
 
-## Tests and acceptance
+## 测试与验收
 
 ```powershell
 npm test
@@ -226,20 +236,20 @@ node dist/server.mjs hint "帮我给文献批量打标签"
 node dist/server.mjs hint "今天天气怎么样"
 ```
 
-Real-library acceptance uses invariants rather than fixed counts: `indexed === scanned - excluded`, diagnostics contain only `broken-symlink`, key skills exist, and both logical and real paths exist. See `PLAN.md` for the full contract.
+真实库验收使用不变量而不是固定数量：`indexed === scanned - excluded`、diagnostics 只允许 `broken-symlink`、关键技能存在、逻辑路径和真实路径都存在。完整契约见 `PLAN.md`。
 
-## Layout
+## 目录结构
 
 ```text
-src/core/       config, frontmatter, scanner, security, text/rank, catalog
-src/adapters/   MCP stdio server, CLI
-src/index.ts    entry point (no args/mcp -> MCP, otherwise CLI)
-hosts/          Phase 3 host manifests and OpenCode plugin source
+src/core/       config、frontmatter、scanner、security、text/rank、catalog
+src/adapters/   MCP stdio server、CLI
+src/index.ts    入口（无参数/mcp -> MCP，否则 CLI）
+hosts/          Phase 3 宿主清单与 OpenCode 插件源码
 scripts/        build-hosts.ts
-shared/skills/  bootstrap skill source
-tests/          node --test suites
+shared/skills/  bootstrap skill 源文件
+tests/          node --test 测试
 ```
 
-## License
+## 许可证
 
-MIT. See `NOTICE` for the `opencode-lazy-se` inspiration and attribution.
+MIT。`opencode-lazy-se` 的灵感来源与署名见 `NOTICE`。
