@@ -99,7 +99,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install-daemon.ps1 `
   -Config C:\Users\<you>\.config\skill-router\config.jsonc
 ```
 
-脚本注册当前用户的计划任务 `skill-router-daemon`：AtLogOn 触发，登录后启动 `node <repo>/src/index.ts serve --config <config> --host 127.0.0.1 --port 47321`，任务在错过触发时补启动，失败后按 1 分钟间隔重试 3 次。不需要管理员权限。卸载：
+脚本注册当前用户的计划任务 `skill-router-daemon`：AtLogOn 触发，登录后启动 `node <repo>/src/index.ts serve --config <config> --host 127.0.0.1 --port 47321`，任务在错过触发时补启动，失败后按 1 分钟间隔重试 3 次。创建 ONLOGON 计划任务需要管理员权限；请在提升权限的 PowerShell 中运行一次。卸载：
 
 ```powershell
 Unregister-ScheduledTask -TaskName 'skill-router-daemon' -Confirm:$false

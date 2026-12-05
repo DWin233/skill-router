@@ -48,7 +48,7 @@ docs/           架构、检索、配置、宿主、协议、开发文档与 ADR
 - 入口是 `node src/index.ts serve [--config <path>] [--host 127.0.0.1] [--port 47321]`；Node.js 26 直接剥离 TypeScript 类型运行，不需要 `bun build`。
 - `src/index.ts` 在 `loadConfig` 之前分发 `daemon` 和 `install-skill`，因此 `daemon status` / `daemon stop` / `install-skill` 不依赖有效配置。`serve` 用动态 `import("./adapters/http.ts")`；stdio/CLI 路径不会加载 HTTP adapter。
 - 状态文件默认是 `~/.config/skill-router/daemon.json`，可用 `SKILL_ROUTER_STATE_DIR` 覆盖；正常退出（SIGINT/SIGTERM 或 `/control/stop`）会删除。
-- `scripts/install-daemon.ps1` 注册当前用户的 `skill-router-daemon` 计划任务（AtLogOn，start-when-available，失败重启 3 次），不需要管理员权限。
+- `scripts/install-daemon.ps1` 注册当前用户的 `skill-router-daemon` 计划任务（AtLogOn，start-when-available，失败重启 3 次）；创建 ONLOGON 任务需要管理员权限，请在提升权限的 PowerShell 中运行一次。
 - `hosts/*` 和 `dist/*` 是冻结的 rc.1 fallback，不参与 daemon 运行；只有在维护 fallback 时才需要 Bun 构建。
 
 ## 架构
