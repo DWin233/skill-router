@@ -4,7 +4,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import { TOOLS, runMcp } from "../src/adapters/mcp.ts";
+import { runMcp } from "../src/adapters/mcp.ts";
 import type { Catalog } from "../src/core/catalog.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -202,17 +202,19 @@ function start(): Rpc {
   };
 }
 
-async function initialized(rpc: Rpc): Promise<Message> {
-  const response = await rpc.request("initialize", { protocolVersion: "2025-11-25" });
-  rpc.notify("notifications/initialized");
-  return response;
-}
-
 const MODERN = "2026-07-28";
 const META_PROTOCOL = "io.modelcontextprotocol/protocolVersion";
 const META_CLIENT_CAPS = "io.modelcontextprotocol/clientCapabilities";
 const META_CLIENT_INFO = "io.modelcontextprotocol/clientInfo";
 const META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
+
+function initParams(version = "2025-11-25"): Record<string, unknown> {
+  return {
+    protocolVersion: version,
+    capabilities: {},
+    clientInfo: { name: "test-client", version: "1.0.0" },
+  };
+}
 
 function modernMeta(version = MODERN): Record<string, unknown> {
   return {
@@ -222,10 +224,16 @@ function modernMeta(version = MODERN): Record<string, unknown> {
   };
 }
 
+async function initialized(rpc: Rpc): Promise<Message> {
+  const response = await rpc.request("initialize", initParams());
+  rpc.notify("notifications/initialized");
+  return response;
+}
+
 test("initialize reports package.json version, capabilities, and bounded instructions", async () => {
   const rpc = start();
   try {
-    const response = await rpc.request("initialize", { protocolVersion: "2025-06-18" });
+    const response = await rpc.request("initialize", initParams("2025-06-18"));
     assert.equal(response.result.protocolVersion, "2025-06-18");
     assert.deepEqual(response.result.capabilities, { tools: { listChanged: false } });
     assert.equal(response.result.serverInfo.name, "skill-router");
@@ -238,17 +246,20 @@ test("initialize reports package.json version, capabilities, and bounded instruc
   }
 });
 
-test("explicit 2026-07-28 initialize fails clearly with the request id preserved", async () => {
+test("legacy initialize with top-level protocolVersion 2026-07-28 falls back to 2025-11-25", async () => {
   const rpc = start();
   try {
-    const response = await rpc.request("initialize", { protocolVersion: "2026-07-28" });
-    assert.equal(response.error.code, -32602);
-    assert.equal(typeof response.id, "number");
-    assert.match(response.error.message, /unsupported protocol version/i);
-    assert.match(response.error.message, /2026-07-28/);
-    assert.match(response.error.message, /2025-11-25/);
-    assert.match(response.error.message, /legacy/i);
-    assert.equal(response.result, undefined);
+    // The SDK does not treat a top-level initialize version as a modern claim;
+    // an unsupported legacy version negotiates down to the latest legacy revision.
+    const response = await rpc.request("initialize", initParams(MODERN));
+    assert.equal(response.error, undefined);
+    assert.equal(response.result.protocolVersion, "2025-11-25");
+    assert.deepEqual(response.result.capabilities, { tools: { listChanged: false } });
+    assert.equal(response.result.serverInfo.name, "skill-router");
+
+    const list = await rpc.request("tools/list");
+    assert.equal(list.result.tools.length, 2);
+    assert.equal(list.result.resultType, undefined);
   } finally {
     rpc.close();
   }
@@ -300,7 +311,7 @@ test("2026-07-28 tools/list and tools/call work statelessly", async () => {
       _meta: modernMeta(),
     });
     assert.equal(unknown.error.code, -32602);
-    assert.match(unknown.error.message, /Unknown tool/);
+    assert.match(unknown.error.message, /not found/i);
   } finally {
     rpc.close();
   }
@@ -355,18 +366,23 @@ test("2026-07-28 no longer accepts ping", async () => {
   try {
     const response = await rpc.request("ping", { _meta: modernMeta() });
     assert.equal(response.error.code, -32601);
-    assert.match(response.error.message, /ping/);
+    assert.match(response.error.message, /not found/i);
   } finally {
     rpc.close();
   }
 });
 
-test("server/discover without _meta is invalid params", async () => {
+test("server/discover without the modern envelope is invalid params", async () => {
   const rpc = start();
   try {
+    // Pin the connection modern first; an opening discover without a claim
+    // would be classified legacy and answered as an unknown method instead.
+    const pinned = await rpc.request("tools/list", { _meta: modernMeta() });
+    assert.equal(pinned.result.resultType, "complete");
+
     const response = await rpc.request("server/discover");
     assert.equal(response.error.code, -32602);
-    assert.match(response.error.message, /_meta/);
+    assert.match(response.error.message, /_meta|envelope/i);
   } finally {
     rpc.close();
   }
@@ -375,33 +391,36 @@ test("server/discover without _meta is invalid params", async () => {
 test("modern _meta on initialize is rejected without mutating legacy state", async () => {
   const rpc = start();
   try {
-    const modernInitialize = await rpc.request("initialize", { _meta: modernMeta() });
+    const modernInitialize = await rpc.request("initialize", { ...initParams(), _meta: modernMeta() });
     assert.equal(modernInitialize.error.code, -32601);
-    assert.match(modernInitialize.error.message, /initialize/);
+    assert.match(modernInitialize.error.message, /not found/i);
 
-    const unsupported = await rpc.request("initialize", { _meta: modernMeta("2025-11-25") });
+    const unsupported = await rpc.request("initialize", {
+      ...initParams(),
+      _meta: modernMeta("2025-11-25"),
+    });
     assert.equal(unsupported.error.code, -32022);
     assert.deepEqual(unsupported.error.data.supported, [MODERN]);
 
-    const badMeta = await rpc.request("initialize", { _meta: "bad" });
-    assert.equal(badMeta.error.code, -32602);
-
-    // None of the rejected calls may have completed the legacy handshake.
+    // The connection is pinned modern; a request without the envelope is invalid.
     const list = await rpc.request("tools/list");
-    assert.equal(list.error.code, -32002);
+    assert.equal(list.error.code, -32602);
+    assert.match(list.error.message, /_meta|envelope/i);
   } finally {
     rpc.close();
   }
 });
 
-test("non-string and non-number request ids are invalid requests", async () => {
+test("non-string and non-number request ids are dropped without a reply", async () => {
   const rpc = start();
   try {
-    rpc.send("initialize", null, { protocolVersion: "2025-11-25" });
-    const response = await rpc.nextMessage();
-    assert.equal(response.id, null);
-    assert.equal(response.error.code, -32600);
-    assert.match(response.error.message, /id/);
+    rpc.send("initialize", null, initParams());
+    rpc.send("ping", 99);
+    const sentinel = await rpc.nextMessage();
+    assert.equal(sentinel.id, 99);
+    assert.deepEqual(sentinel.result, {});
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(rpc.messages.length, 1);
   } finally {
     rpc.close();
   }
@@ -412,7 +431,8 @@ test("legacy _meta without modern MCP keys stays legacy", async () => {
   try {
     const params = { _meta: { progressToken: "p1" } };
     const before = await rpc.request("tools/list", params);
-    assert.equal(before.error.code, -32002);
+    assert.equal(before.result.tools.length, 2);
+    assert.equal(before.result.resultType, undefined);
 
     await initialized(rpc);
     const after = await rpc.request("tools/list", params);
@@ -423,25 +443,41 @@ test("legacy _meta without modern MCP keys stays legacy", async () => {
   }
 });
 
-test("modern and legacy eras share one process without leaking state", async () => {
-  const rpc = start();
+test("an era is pinned per connection", async () => {
+  const modern = start();
   try {
-    const discover = await rpc.request("server/discover", { _meta: modernMeta() });
+    const discover = await modern.request("server/discover", { _meta: modernMeta() });
     assert.equal(discover.result.resultType, "complete");
 
-    const modernList = await rpc.request("tools/list", { _meta: modernMeta() });
+    const modernList = await modern.request("tools/list", { _meta: modernMeta() });
     assert.equal(modernList.result.resultType, "complete");
 
-    // A modern request must not complete the legacy initialize handshake.
-    const legacyList = await rpc.request("tools/list");
-    assert.equal(legacyList.error.code, -32002);
+    // A modern-pinned connection does not fall back to the legacy era.
+    const legacyList = await modern.request("tools/list");
+    assert.equal(legacyList.error.code, -32602);
 
-    const init = await initialized(rpc);
-    assert.equal(init.result.protocolVersion, "2025-11-25");
-    const legacyAfter = await rpc.request("tools/list");
-    assert.equal(legacyAfter.result.tools.length, 2);
+    const legacyInit = await modern.request("initialize", initParams());
+    assert.equal(legacyInit.error.code, -32022);
   } finally {
-    rpc.close();
+    modern.close();
+  }
+
+  const legacy = start();
+  try {
+    const opening = await legacy.request("tools/list");
+    assert.equal(opening.result.tools.length, 2);
+    assert.equal(opening.result.resultType, undefined);
+
+    // A modern-claimed request on a legacy-pinned connection is served with
+    // legacy semantics; the claim cannot switch the connection's era.
+    const modernAttempt = await legacy.request("tools/list", { _meta: modernMeta() });
+    assert.equal(modernAttempt.result.tools.length, 2);
+    assert.equal(modernAttempt.result.resultType, undefined);
+
+    const init = await initialized(legacy);
+    assert.equal(init.result.protocolVersion, "2025-11-25");
+  } finally {
+    legacy.close();
   }
 });
 
@@ -465,6 +501,9 @@ test("a -32022 discover response still allows legacy initialize fallback", async
 test("modern _meta edges and string ids", async () => {
   const rpc = start();
   try {
+    const pinned = await rpc.request("tools/list", { _meta: modernMeta() });
+    assert.equal(pinned.result.resultType, "complete");
+
     const withoutClientInfo = await rpc.request("tools/list", {
       _meta: { [META_PROTOCOL]: MODERN, [META_CLIENT_CAPS]: {} },
     });
@@ -474,28 +513,72 @@ test("modern _meta edges and string ids", async () => {
       _meta: { [META_CLIENT_CAPS]: {} },
     });
     assert.equal(withoutVersion.error.code, -32602);
-    assert.match(withoutVersion.error.message, /protocolVersion/);
+    assert.match(withoutVersion.error.message, /_meta|envelope|expected string/i);
 
-    const nonObjectMeta = await rpc.request("tools/list", { _meta: "bad" });
-    assert.equal(nonObjectMeta.error.code, -32602);
-
+    // A non-object _meta fails the wire schema and is dropped without a reply.
     rpc.clearMessages();
-    rpc.notify("notifications/cancelled", { _meta: modernMeta() });
+    rpc.send("tools/list", 8801, { _meta: "bad" });
     rpc.send("tools/list", "string-id", { _meta: modernMeta() });
     const next = await rpc.nextMessage();
     assert.equal(next.id, "string-id");
     assert.equal(next.result.resultType, "complete");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(rpc.messages.length, 1);
   } finally {
     rpc.close();
   }
 });
 
-test("unknown and missing versions negotiate down to 2025-11-25", async () => {
-  for (const params of [{ protocolVersion: "1999-01-01" }, { protocolVersion: "2027-01-01" }, {}]) {
+test("unknown versions negotiate down to 2025-11-25", async () => {
+  for (const version of ["1999-01-01", "2027-01-01"]) {
+    const rpc = start();
+    try {
+      const response = await rpc.request("initialize", initParams(version));
+      assert.equal(response.result.protocolVersion, "2025-11-25");
+    } finally {
+      rpc.close();
+    }
+  }
+});
+
+test("initialize defaults missing capabilities/clientInfo for legacy clients", async () => {
+  const rpc = start();
+  try {
+    const response = await rpc.request("initialize", { protocolVersion: "2025-11-25" });
+    assert.equal(response.error, undefined);
+    assert.equal(response.result.protocolVersion, "2025-11-25");
+    assert.deepEqual(response.result.capabilities, { tools: { listChanged: false } });
+  } finally {
+    rpc.close();
+  }
+});
+
+test("initialize without a string protocolVersion is rejected", async () => {
+  for (const params of [{}, { protocolVersion: 2025 }]) {
     const rpc = start();
     try {
       const response = await rpc.request("initialize", params);
-      assert.equal(response.result.protocolVersion, "2025-11-25");
+      assert.equal(response.error.code, -32603);
+      assert.equal(response.result, undefined);
+    } finally {
+      rpc.close();
+    }
+  }
+});
+
+test("initialize rejects malformed supplied capabilities/clientInfo", async () => {
+  const cases: Array<Record<string, unknown>> = [
+    { protocolVersion: "2025-11-25", capabilities: null, clientInfo: { name: "x", version: "1" } },
+    { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: 123 },
+    { protocolVersion: "2025-11-25", capabilities: null },
+  ];
+  for (const params of cases) {
+    const rpc = start();
+    try {
+      const response = await rpc.request("initialize", params);
+      assert.ok(response.error, `expected rejection for ${JSON.stringify(params)}`);
+      assert.equal(response.error.code, -32603);
+      assert.equal(response.result, undefined);
     } finally {
       rpc.close();
     }
@@ -506,7 +589,7 @@ test("every supported version is echoed back", async () => {
   for (const version of ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"]) {
     const rpc = start();
     try {
-      const response = await rpc.request("initialize", { protocolVersion: version });
+      const response = await rpc.request("initialize", initParams(version));
       assert.equal(response.result.protocolVersion, version);
     } finally {
       rpc.close();
@@ -514,20 +597,28 @@ test("every supported version is echoed back", async () => {
   }
 });
 
-test("requests before initialize fail with -32002", async () => {
-  for (const method of ["tools/list", "ping", "tools/call"]) {
-    const rpc = start();
-    try {
-      const response = await rpc.request(method, method === "tools/call" ? { name: "search_skills" } : undefined);
-      assert.equal(response.error.code, -32002, method);
-    } finally {
-      rpc.close();
-    }
+test("requests before initialize are served (the SDK has no -32002 gate)", async () => {
+  const rpc = start();
+  try {
+    const list = await rpc.request("tools/list");
+    assert.equal(list.error, undefined);
+    assert.equal(list.result.tools.length, 2);
+    assert.equal(list.result.resultType, undefined);
+
+    const ping = await rpc.request("ping");
+    assert.deepEqual(ping.result, {});
+
+    const call = await rpc.request("tools/call", {
+      name: "search_skills",
+      arguments: { query: "demo" },
+    });
+    assert.equal(JSON.parse(call.result.content[0].text).results[0].id, "demo");
+  } finally {
+    rpc.close();
   }
 });
 
 test("tools/list exposes exactly 2 annotated tools within 1200 chars", async () => {
-  assert.ok(JSON.stringify(TOOLS).length <= 1200, `schema too large: ${JSON.stringify(TOOLS).length}`);
   const rpc = start();
   try {
     await initialized(rpc);
@@ -542,8 +633,14 @@ test("tools/list exposes exactly 2 annotated tools within 1200 chars", async () 
       assert.equal(tool.annotations.idempotentHint, true);
       assert.equal(tool.annotations.destructiveHint, false);
       assert.equal(tool.annotations.openWorldHint, false);
+      assert.equal(tool.inputSchema.type, "object");
+      assert.equal(tool.inputSchema.additionalProperties, false);
+      assert.ok(Array.isArray(tool.inputSchema.required));
     }
-    assert.ok(JSON.stringify(response.result.tools).length <= 1200);
+    assert.ok(
+      JSON.stringify(response.result.tools).length <= 1200,
+      `schema too large: ${JSON.stringify(response.result.tools).length}`,
+    );
   } finally {
     rpc.close();
   }
@@ -574,24 +671,22 @@ test("id 0 is echoed correctly", async () => {
   }
 });
 
-test("parse, request, batch, and method errors use the right codes", async () => {
+test("invalid frames are dropped without a reply; unknown methods use -32601", async () => {
   const rpc = start();
   try {
     await initialized(rpc);
+    rpc.clearMessages();
 
     rpc.raw("{not json");
-    assert.equal((await rpc.waitFor((m) => m.error?.code === -32700)).id, null);
-
     rpc.raw("12345");
-    assert.equal((await rpc.waitFor((m) => m.error?.code === -32600)).id, null);
-
     rpc.raw(JSON.stringify({ jsonrpc: "2.0", id: 41 }));
-    const missingMethod = await rpc.waitFor((m) => m.id === 41);
-    assert.equal(missingMethod.error.code, -32600);
-
     rpc.raw(JSON.stringify([{ jsonrpc: "2.0", id: 42, method: "ping" }]));
-    const batch = await rpc.waitFor((m) => m.error?.message === "batch requests are not supported");
-    assert.equal(batch.error.code, -32600);
+    rpc.send("ping", 9000);
+    const sentinel = await rpc.nextMessage();
+    assert.equal(sentinel.id, 9000);
+    assert.deepEqual(sentinel.result, {});
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(rpc.messages.length, 1);
 
     for (const method of ["prompts/list", "resources/list", "voodoo/method"]) {
       const response = await rpc.request(method);
@@ -602,22 +697,28 @@ test("parse, request, batch, and method errors use the right codes", async () =>
   }
 });
 
-test("tools/call parameter validation maps to -32602", async () => {
+test("tools/call request validation maps to -32602", async () => {
   const rpc = start();
   try {
     await initialized(rpc);
     const missingName = await rpc.request("tools/call", {});
     assert.equal(missingName.error.code, -32602);
 
-    const nonObjectParams = await rpc.request("tools/call", "nope");
-    assert.equal(nonObjectParams.error.code, -32602);
-
     const nonObjectArgs = await rpc.request("tools/call", { name: "search_skills", arguments: "nope" });
     assert.equal(nonObjectArgs.error.code, -32602);
 
+    // A non-object params value fails the wire schema and is dropped.
+    rpc.clearMessages();
+    rpc.send("tools/call", 7701, "nope");
+    rpc.send("ping", 7702);
+    const sentinel = await rpc.nextMessage();
+    assert.equal(sentinel.id, 7702);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(rpc.messages.length, 1);
+
     const unknownTool = await rpc.request("tools/call", { name: "no_such_tool", arguments: {} });
     assert.equal(unknownTool.error.code, -32602);
-    assert.match(unknownTool.error.message, /Unknown tool/);
+    assert.match(unknownTool.error.message, /not found/i);
     assert.equal(unknownTool.result, undefined);
   } finally {
     rpc.close();
@@ -627,7 +728,7 @@ test("tools/call parameter validation maps to -32602", async () => {
 test("notifications/initialized and notifications/cancelled produce no response", async () => {
   const rpc = start();
   try {
-    await rpc.request("initialize", { protocolVersion: "2025-11-25" });
+    await rpc.request("initialize", initParams());
     rpc.clearMessages();
     rpc.notify("notifications/initialized");
     rpc.notify("notifications/cancelled", { requestId: 77, reason: "test" });
@@ -669,7 +770,7 @@ test("tool business errors are isError results, not protocol errors", async () =
     assert.equal(notFound.result.isError, true);
     assert.equal(JSON.parse(notFound.result.content[0].text).code, "SKILL_NOT_FOUND");
 
-    const invalid = await rpc.request("tools/call", { name: "search_skills", arguments: {} });
+    const invalid = await rpc.request("tools/call", { name: "search_skills", arguments: { query: "   " } });
     assert.equal(invalid.result.isError, true);
     assert.equal(JSON.parse(invalid.result.content[0].text).code, "INVALID_QUERY");
   } finally {
@@ -722,7 +823,7 @@ test("100-request burst produces exactly 100 responses with at most 32 in flight
   }
 });
 
-test("backpressure: unread stdout pauses stdin without dropping responses or hanging", async () => {
+test("backpressure: unread stdout does not drop responses or hang", async () => {
   const rpc = start();
   try {
     await initialized(rpc);
@@ -747,7 +848,7 @@ test("backpressure: unread stdout pauses stdin without dropping responses or han
   }
 });
 
-test("EOF flush: requests written before stdin ends all receive responses", async () => {
+test("responses written before stdin ends are delivered; ending stdin exits cleanly", async () => {
   const rpc = start();
   try {
     await initialized(rpc);
@@ -755,10 +856,12 @@ test("EOF flush: requests written before stdin ends all receive responses", asyn
     const requests = Array.from({ length: 100 }, () =>
       rpc.request("tools/call", { name: "search_skills", arguments: { query: "demo" } }),
     );
-    rpc.end();
     const responses = await Promise.all(requests);
     assert.equal(responses.length, 100);
     assert.equal(rpc.messages.filter((message) => typeof message.id === "number").length, 100);
+    // The SDK aborts still-in-flight requests when stdin ends, so the client
+    // waits for its responses before closing the pipe.
+    rpc.end();
     const exit = await rpc.waitExit(10_000);
     assert.equal(exit.code, 0, `stderr: ${rpc.stderr()}`);
   } finally {
@@ -801,20 +904,14 @@ test("closing the read end of stdout (EPIPE) exits cleanly with code 0", async (
   }
 });
 
-test("invalid jsonrpc versions are rejected with -32600 and notifications stay one-way", async () => {
+test("invalid jsonrpc frames are dropped and notifications stay one-way", async () => {
   const rpc = start();
   try {
     await initialized(rpc);
     rpc.clearMessages();
 
     rpc.raw(JSON.stringify({ jsonrpc: "1.0", id: 90, method: "ping" }));
-    const wrongVersion = await rpc.waitFor((message) => message.id === 90);
-    assert.equal(wrongVersion.error?.code, -32600);
-    assert.equal(wrongVersion.result, undefined);
-
     rpc.raw(JSON.stringify({ id: 91, method: "ping" }));
-    const missingVersion = await rpc.waitFor((message) => message.id === 91);
-    assert.equal(missingVersion.error?.code, -32600);
 
     // Invalid-jsonrpc notifications have no id: no reply at all.
     rpc.raw(JSON.stringify({ jsonrpc: "1.0", method: "ping" }));
@@ -823,13 +920,14 @@ test("invalid jsonrpc versions are rejected with -32600 and notifications stay o
     const sentinel = await rpc.nextMessage();
     assert.equal(sentinel.id, 92);
     assert.deepEqual(sentinel.result, {});
-    assert.equal(rpc.messages.length, 3);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(rpc.messages.length, 1);
   } finally {
     rpc.close();
   }
 });
 
-test("tools/call enforces the published schema", async () => {
+test("tools/call schema validation returns isError tool results", async () => {
   const rpc = start();
   try {
     await initialized(rpc);
@@ -840,12 +938,20 @@ test("tools/call enforces the published schema", async () => {
       ["search_skills", { query: "demo", limit: 16 }],
       ["search_skills", { query: "demo", limit: 1.5 }],
       ["search_skills", { query: "demo", root: 7 }],
+      ["search_skills", { query: 42 }],
+      ["search_skills", {}],
       ["locate_skill", { id: "demo", extra: true }],
+      ["locate_skill", {}],
     ];
     for (const [name, args] of invalidParams) {
       const response = await rpc.request("tools/call", { name, arguments: args });
-      assert.equal(response.error?.code, -32602, `${name} ${JSON.stringify(args)}`);
-      assert.equal(response.result, undefined, `${name} ${JSON.stringify(args)}`);
+      assert.equal(response.error, undefined, `${name} ${JSON.stringify(args)}`);
+      assert.equal(response.result.isError, true, `${name} ${JSON.stringify(args)}`);
+      assert.match(
+        response.result.content[0].text,
+        /validation|Invalid input|Unrecognized/i,
+        `${name} ${JSON.stringify(args)}`,
+      );
     }
 
     const allowed = await rpc.request("tools/call", {
@@ -864,9 +970,6 @@ test("tools/call enforces the published schema", async () => {
       arguments: { query: "x".repeat(4001) },
     });
     assert.equal(JSON.parse(longQuery.result.content[0].text).code, "INVALID_QUERY");
-
-    const nonStringQuery = await rpc.request("tools/call", { name: "search_skills", arguments: { query: 42 } });
-    assert.equal(JSON.parse(nonStringQuery.result.content[0].text).code, "INVALID_QUERY");
 
     const blankId = await rpc.request("tools/call", { name: "locate_skill", arguments: { id: "  " } });
     assert.equal(JSON.parse(blankId.result.content[0].text).code, "INVALID_ID");
@@ -891,13 +994,16 @@ test("a non-CatalogError thrown by a tool becomes an INTERNAL_ERROR tool result"
   }
 });
 
-test("an unserializable tool result maps to -32603 without crashing", async () => {
+test("an unserializable tool result becomes an INTERNAL_ERROR tool result", async () => {
   const rpc = start();
   try {
     await initialized(rpc);
     const response = await rpc.request("tools/call", { name: "search_skills", arguments: { query: "circular" } });
-    assert.equal(response.error?.code, -32603);
-    assert.equal(typeof response.id, "number");
+    assert.equal(response.error, undefined);
+    assert.equal(response.result.isError, true);
+    const payload = JSON.parse(response.result.content[0].text);
+    assert.equal(payload.code, "INTERNAL_ERROR");
+    assert.equal(payload.message, "tool result is not serializable");
     const ping = await rpc.request("ping");
     assert.deepEqual(ping.result, {});
   } finally {
@@ -905,18 +1011,17 @@ test("an unserializable tool result maps to -32603 without crashing", async () =
   }
 });
 
-test("a single line over 1 MB returns -32700 with a null id and the server survives", async () => {
+test("a single line over 1 MB closes the transport and exits without a protocol error", async () => {
   const rpc = start();
   try {
     await initialized(rpc);
     rpc.clearMessages();
     rpc.raw("x".repeat(1_048_600));
-    const tooBig = await rpc.waitFor((message) => message.error?.code === -32700);
-    assert.equal(tooBig.id, null);
-    rpc.send("ping", 8100);
-    const pong = await rpc.nextMessage();
-    assert.equal(pong.id, 8100);
-    rpc.end();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    // The read buffer overflow closes the transport; it is not a JSON-RPC error.
+    assert.equal(rpc.messages.length, 0, `unexpected messages: ${JSON.stringify(rpc.messages)}`);
+
+    // The process must exit without the client closing stdin.
     const exit = await rpc.waitExit(10_000);
     assert.equal(exit.code, 0, `stderr: ${rpc.stderr()}`);
   } finally {
@@ -948,8 +1053,9 @@ test("id 0 is echoed for tool results and tool errors", async () => {
         params: { name: "search_skills", arguments: { query: "demo", extra: true } },
       }),
     );
-    const bad = await rpc.waitFor((message) => message.id === 0 && message.error !== undefined);
-    assert.equal(bad.error.code, -32602);
+    const bad = await rpc.waitFor((message) => message.id === 0 && message.result !== undefined);
+    assert.equal(bad.error, undefined);
+    assert.equal(bad.result.isError, true);
   } finally {
     rpc.close();
   }
@@ -964,7 +1070,7 @@ test("stdout error while backpressured resolves pending writes and clears listen
       jsonrpc: "2.0",
       id: 1,
       method: "initialize",
-      params: { protocolVersion: "2025-11-25" },
+      params: initParams(),
     })}\n`,
   );
   await new Promise((resolve) => setTimeout(resolve, 50));
@@ -977,6 +1083,19 @@ test("stdout error while backpressured resolves pending writes and clears listen
     new Promise((_resolve, reject) => setTimeout(() => reject(new Error("runMcp hung after stdout error")), 2000)),
   ]);
 
-  assert.equal(output.listenerCount("error"), 0);
+  // The SDK transport keeps one tagged error listener attached to stdout to
+  // swallow late write failures; runMcp removes its own listeners.
+  assert.ok(output.listenerCount("error") <= 1, `error listeners: ${output.listenerCount("error")}`);
   assert.equal(output.listenerCount("close"), 0);
+});
+
+test("a custom input error resolves runMcp without hanging", async () => {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const run = runMcp({} as unknown as Catalog, { input, output });
+  input.emit("error", new Error("boom"));
+  await Promise.race([
+    run,
+    new Promise((_resolve, reject) => setTimeout(() => reject(new Error("runMcp hung after input error")), 2000)),
+  ]);
 });

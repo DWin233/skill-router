@@ -67,7 +67,7 @@
 
 - `bun build --compile` → exe **109.9 MB**；`bun build --target=node` → `server.mjs` 探针 **0.3 KB**，Node 26 运行正常。
 - Bun 与 Node 的 `Intl.Segmenter('zh')` 输出一致：`批量/打/标签`。
-- 2 工具 schema compact **1,019 chars**；3 工具旧稿 1,247 chars。
+- 2 工具 schema compact **1,019 chars**（手写版）；SDK/zod 生成后为 1,133 chars，见 §7；3 工具旧稿 1,247 chars。
 - 2,000 技能外推（仅作安全上限参考，不是目标）：冷索引约 **2.5–3.2 s**，热刷新约 **320–480 ms**（缓存 realpath）/ **1.4–1.7 s**（每次全量重验链接），索引 heap 约 **100–140 MB**。
 
 ### 1.4 性能测量方法（避免旧数字误导）
@@ -90,9 +90,9 @@ Select-String -Path 'C:\Users\WJY\.skills-manager\skills\*\SKILL.md' -Pattern '^
 
 ## 2. 技术决策
 
-### D1. 零运行时依赖（已确认）
+### D1. MCP 协议层使用官方 SDK v2（2026-12 修订）
 
-手写 JSON-RPC 2.0 stdio，不引入 `@modelcontextprotocol/sdk` / `zod`。工具只有 2 个只读工具，协议面窄；schema 可精确控制。
+原计划手写 JSON-RPC 2.0 stdio、零依赖；为降低协议完备性与后续规范演进风险，改用官方 `@modelcontextprotocol/server@2.4.0` + `zod@4.6.7`。Bun 打包后 `dist/server.mjs` 约 0.90 MB（原手写版约 0.10 MB），运行时仍是单文件、不需要 `node_modules`。工具实现、path-only 契约与 catalog 逻辑不变。
 
 ### D2. 工具链
 
@@ -111,13 +111,13 @@ Select-String -Path 'C:\Users\WJY\.skills-manager\skills\*\SKILL.md' -Pattern '^
 
 ### D4. MCP 协议
 
-- 双协议栈，共用同一套工具实现：
-  - 现代 `2026-07-28`：无 `initialize` / `notifications/initialized`；首包通常是 `server/discover`；包括它在内的每个请求都在 `params._meta` 携带 `protocolVersion` + `clientCapabilities`；结果带 `resultType: "complete"`；`server/discover` / `tools/list` 带 `ttlMs` + `cacheScope`；`serverInfo` 在结果 `_meta` 中。
-  - Legacy `2025-11-25`、`2025-06-18`、`2025-03-26`、`2024-11-05`、`2024-10-07`：`initialize` 握手后服务；未知/缺失版本回 `2025-11-25`。
+- 实现：官方 SDK v2 `McpServer` + `serveStdio` + `StdioServerTransport(maxBufferSize = 1 MB)`；每条连接固定一种协议代际，同一套工具实现服务两代。
+  - 现代 `2026-07-28`：无 `initialize` / `notifications/initialized`；首包通常是 `server/discover`；包括它在内的每个请求都在 `params._meta` 携带 `protocolVersion` + `clientCapabilities`；结果带 `resultType: "complete"`；`server/discover` / `tools/list` 带 `ttlMs`（SDK 默认 0）+ `cacheScope`；`serverInfo` 在结果 `_meta` 中。
+  - Legacy `2025-11-25`、`2025-06-18`、`2025-03-26`、`2024-11-05`、`2024-10-07`：`initialize` 握手协商版本；未知版本回 `2025-11-25`；缺少 `protocolVersion` 的握手由 SDK schema 校验返回 `-32603`。适配层为只带 `protocolVersion` 的旧式客户端补默认 `capabilities` / `clientInfo`。
 - `server/discover.supportedVersions` 只列现代版本（`2026-07-28`），legacy 版本通过 `initialize` 协商；现代请求版本不支持 → `-32022` + `data.supported` / `data.requested`；缺 `clientCapabilities` → `-32602`。
 - capabilities 仅 `{ tools: { listChanged: false } }`；不声明 prompts/resources/logging。
 - `prompts/list` / `resources/list` → `-32601`；现代协议已移除 `ping`，现代请求 → `-32601`。
-- 串行 stdout 写队列，尊重 `write()` 返回值并等待 `drain`；处理 `EPIPE` 与 EOF 前 flush。
+- 工具参数由 zod strict schema 校验；校验失败按 SDK 约定返回 `isError` 工具结果。非法 JSON / JSON-RPC 帧由 SDK transport 丢弃；单行 >1 MB 触发 transport 错误并关闭连接；stdin EOF 会中止未完成请求。工具调用并发由适配层 `Semaphore(32)` 限制。
 
 ### D5. Path-only
 
@@ -477,7 +477,7 @@ JSONC 解析自实现：字符串感知剥离 `//`、`/* */`、尾逗号；不�
 ]
 ```
 
-上述 schema compact 实测 **1,019 chars**；测试断言 ≤ 1,200。
+上述 schema 经 SDK + zod 生成后实测 **1,133 chars**（含 `$schema`）；测试断言 ≤ 1,200。
 
 ### 7.2 调用语义
 
@@ -487,18 +487,12 @@ JSONC 解析自实现：字符串感知剥离 `//`、`/* */`、尾逗号；不�
   - Magpie Library 的 `default` 指令集可一次同步四端；这是无 hook 宿主的主要触发层。
 - 业务错误：`{ content: [{type:"text",text:"<JSON 错误体>"}], isError: true }`；错误码：
   `SKILL_NOT_FOUND` / `INVALID_ID` / `INVALID_QUERY` / `CONFIG_ERROR` / `INTERNAL_ERROR`。
-- JSON-RPC 错误矩阵：
-  - `-32700` parse error；
-  - `-32600` invalid request（含 batch 数组；2025-06-18 起 batch 已移除）；
-  - `-32601` method not found（`prompts/list`、`resources/list`）；
-  - `-32602` invalid params；
-  - `-32603` internal error；
-  - `-32002` server not initialized（initialize 之前的请求）。
-- `ping` → `{}`。
+- JSON-RPC 错误：`-32601` unknown method（`prompts/list`、`resources/list`、现代 `ping`）；`-32602` unknown tool / 请求 envelope 非法；`-32603` SDK 内部或握手 schema 错误。非法 JSON / JSON-RPC 帧由 SDK transport 静默丢弃，不再返回 `-32700` / `-32600`；无 `-32002` 初始化门禁。
+- Legacy `ping` → `{}`；现代 `ping` → `-32601`。
 - `notifications/initialized`、`notifications/cancelled` 不回包。
-- stdout：串行写队列；`write()` 返回 false 时等待 `drain`；`EPIPE` 静默退出；stdin EOF 时等待挂起响应写完再退出。
-- **输入/并发上限**：单行 ≤ 1 MB；最大 in-flight 32；输出队列高水位时 `stdin.pause()`，`drain` 后恢复。测试需覆盖 100 个突发请求、客户端暂停读取、`id:0`、粘包/分块/CRLF、通知无回包、单工具异常不拖死进程。
-- **协议版本注意**：OpenCode 的 MCP schema 支持 `legacy`（`initialize`，最高 2025-11-25）、`auto`（先探测 2026-07-28，失败回退）、`2026-07-28`（强制现代协议）。本 server 实现完整双协议栈：现代 `2026-07-28`（`server/discover` + 每请求 `_meta`，无握手）与 legacy `≤ 2025-11-25`（`initialize` 握手）。`server/discover` 只列现代版本，legacy 走 `initialize`；现代请求不支持版本 → `-32022`。用真实 OpenCode 客户端各跑一次 legacy/auto/2026-07-28 连接验证，不能只用自己的读写器互测。
+- stdout：SDK transport 负责逐行 framing、单次写入的 `drain` 等待与 `EPIPE` 处理；它不暂停 `stdin`，也不串行化并发 `send()`。工具调用并发由适配层 `Semaphore(32)` 限制。stdin EOF 会中止未完成请求（客户端应在读完响应后再关闭 stdin）。
+- **输入/并发上限**：SDK transport 单行上限 1 MB，超限报错并关闭；工具调用由适配层 `Semaphore(32)` 限制。测试覆盖 100 个突发请求、客户端暂停读取、`id:0`、粘包/分块/CRLF、通知无回包、单工具异常不拖死进程。
+- **协议版本注意**：OpenCode 的 MCP schema 支持 `legacy`（`initialize`，最高 2025-11-25）、`auto`（先探测 2026-07-28，失败回退）、`2026-07-28`（强制现代协议）。本 server 基于 SDK v2 实现完整双协议栈：现代 `2026-07-28`（`server/discover` + 每请求 `_meta`，无握手）与 legacy `≤ 2025-11-25`（`initialize` 握手），每条连接固定代际。`server/discover` 只列现代版本，legacy 走 `initialize`；现代请求不支持版本 → `-32022`。真实客户端验证：OpenCode legacy/auto/2026-07-28 三模式 `connected`；Codex 0.169、Agy 1.5.24 实际调用 `search_skills` 并返回路径。不能只用自己的读写器互测。
 - **响应预算**：默认 5 条结果完整序列化 ≤ 2,000 chars；最大 15 条 ≤ 4,000 chars；断言完整 JSON，不只算 summary。
 - `serverInfo.version` 从 `package.json` 单源读取。
 
@@ -541,9 +535,9 @@ skill-router status [--json] [--check-hosts]        # 检查每个 root/target �
 | `search.test.ts` | 30–50 条调参/留出集（中文/英文/混合/无关键词）、8 条 smoke、负例、prefix 边界（2 KB/40 行/150 token 后）、`summary` 240 句边界、domain 桶、`manualOnly` 过滤、`exclude`、空查询概览、5/15 条完整响应预算 |
 | `catalog.test.ts` | async refresh + `inflight`（50 并发只扫一次）、TTL、mtime 失效、刷新期间 locate 只见完整快照、被 exclude 仍可 `locate`、status 计数 |
 | `hint.test.ts` | 双门控 `score>=4.0 && coverage>=0.5`、负样本 10/10 不触发、`manualOnly` 过滤、早退（<8 字/命令/寒暄）、`--stdin-hook` Codex/Agy JSON、≤80 字摘要、不返回正文 |
-| `mcp.test.ts` | 双协议栈：legacy 握手/未知版本回落、现代 `server/discover`/`_meta` 校验/`-32022`、2 工具 + 注解 + 1,200 chars、legacy `ping`、现代 `ping` → `-32601`、`-32700/-32600/-32601/-32602/-32002`、batch 拒绝、cancel 无回包、100 突发、暂停读取、背压、EOF flush、stdout 每行一个完整 JSON |
+| `mcp.test.ts` | SDK v2 双协议栈：legacy 握手/未知版本回落/缺失握手字段兼容、现代 `server/discover`/`_meta` 校验/`-32022`、2 工具 + 注解 + 1,200 chars、legacy `ping`、现代 `ping` → `-32601`、未知工具 `-32602`、工具 schema 校验 → `isError`、非法帧静默丢弃、cancel 无回包、100 突发（≤32 并发）、暂停读取/背压、EPIPE、>1 MB 关闭、stdout 每行一个完整 JSON |
 | `cli.test.ts` | `mcp/search/locate/hint/status`、`status --check-hosts`、`--json` 同构、退出码、stderr 不污染 stdout |
-| `e2e.test.ts` | spawn `node dist/server.mjs` 完成 legacy initialize → tools/list → search → locate，以及现代 server/discover → tools/list → tools/call；真实 OpenCode legacy/auto/2026-07-28 连接验证各一次 |
+| `e2e.test.ts` | spawn `node dist/server.mjs` 完成 legacy initialize → tools/list → search → locate，以及现代 server/discover → tools/list → tools/call；真实 OpenCode legacy/auto/2026-07-28 连接验证，Codex/Agy 实际工具调用各一次 |
 | `real-library.test.ts` | 真实库不变量（`indexed === scanned - excluded`、`diagnostics.length === 0`、关键技能存在、逻辑路径与 realPath 均存在）；实体技能 + junction 技能各一；库不存在时 skip |
 
 测试夹具在 `%TEMP%\opencode\skill-router\<case>` 下创建；软链用 `junction`（无需管理员）。
@@ -600,7 +594,7 @@ Measure-Command { node dist\server.mjs status --json | Out-Null }
 - **Frontmatter**：按实测 178 个 metadata、10 个 2–3 层嵌套、2 个行内 JSON、101 折叠 + 4 字面量块重写解析器；描述索引上限 2,400 字。
 - **扫描性能**：不在 `refresh()` 遍历 12k+ 附属文件；`locate` 只用单层 `readdir` 返回 `topLevelDirs`，不递归。
 - **软链缓存**：缓存键完整路径；`SKILL.md` 用 `lstat`；戳含 dev/ino/size/mtime/ctime；缓存只加速不授权。
-- **MCP**：补 `ping`、`-32700/-32600/-32601/-32602/-32603/-32002`、batch 拒绝、cancel 无回包、stdout 背压/EPIPE/EOF flush。
+- **MCP**：补 `ping`、`-32700/-32600/-32601/-32602/-32603/-32002`、batch 拒绝、cancel 无回包、stdout 背压/EPIPE/EOF flush。（手写实现，已由 11.5 的官方 SDK v2 取代）
 - **Magpie/WorkBuddy**：共享单进程为主力接入（`node dist/server.mjs`，`idle=300`）；三端独立进程仅作可选。
 - **描述截断**：1,200 → 2,400，保 `MinerU` 中文。
 - **概念表**：裁到中英，删除 13 语种/土耳其语词干。
@@ -630,12 +624,12 @@ Measure-Command { node dist\server.mjs status --json | Out-Null }
 - **发现**：`summary` 160 → 240 字（句边界，保留反触发/中文）；`locate` 返回完整 description（≤2,400）与 `topLevelDirs`（单层 readdir，不递归）；空查询返回 `domains` 桶；`@id` 不再对外宣传，已知 ID 走 `locate`。
 - **`disable-model-invocation`**：实测 17 个；解析为 `manualOnly`，hint 过滤，search 标记。
 - **真实库漂移**：238 有效 + 8 悬空 `roadrunner-*`；新增 `broken-symlink` diagnostic，验收改不变量。
-- **MCP**：双协议栈；`initialize.instructions` ≤200 chars；现代 2026-07-28 走 `server/discover` + 每请求 `_meta`（无握手），legacy ≤2025-11-25 走 `initialize`；`server/discover` 只列现代版本；真实 OpenCode legacy/auto/2026-07-28 连接验证。
+- **MCP**：双协议栈；`initialize.instructions` ≤200 chars；现代 2026-07-28 走 `server/discover` + 每请求 `_meta`（无握手），legacy ≤2025-11-25 走 `initialize`；`server/discover` 只列现代版本；真实 OpenCode legacy/auto/2026-07-28 连接验证。（手写实现；协议层已由 11.5 的官方 SDK v2 取代）
 - **路径契约**：同时返回逻辑 `path` 与 `realPath`；宿主两侧权限都放行；验收读实体 + junction 各一。
 - **prefix 语义**：只抽取 H1/H2 与触发子句，不把整个 2KB 当评分字段；boundary 回归。
 - **评估**：30–50 条调参/留出集，8 条仅 smoke；`rules` 提权技能不能同时做调参和验收证据。
 - **缓存**：键 `root+logical path`；戳含 dev/ino/ctime；Top-K/locate 前重验；80ms 与全量重验分开写。
-- **MCP 输入/并发**：单行 ≤1MB、in-flight ≤32、输出高水位 pause stdin、100 突发/暂停读取/EPIPE/EOF 测试。
+- **MCP 输入/并发**：单行 ≤1MB、in-flight ≤32、输出高水位 pause stdin、100 突发/暂停读取/EPIPE/EOF 测试。（传输细节已由 11.5 取代）
 - **搜索复用**：不另写全表扫描；沿用 lazy-se 倒排与饱和 TF/IDF；`hasExplicitMeta` 只看 keywords；concept matcher 改工厂；`minScore` 在 Core 过滤。
 
 仍后置/未实证：
@@ -643,6 +637,16 @@ Measure-Command { node dist\server.mjs status --json | Out-Null }
 - Agy/Codex/OpenCode 插件清单与 hook 的真实加载行为（Phase 3 原型验证）。
 - WorkBuddy 的只读规则落点与 AGENTS.md 位置。
 - 宿主原生 read 的审批行为（Codex Windows elevated）需实测。
+
+### 11.5 官方 SDK v2 迁移（2026-12）
+
+为降低手写 JSON-RPC/MCP 的完备性风险，协议层迁移到官方 `@modelcontextprotocol/server@2.4.0`：
+
+- `src/adapters/mcp.ts` 使用 `McpServer` + `registerTool` + `serveStdio` + `StdioServerTransport(maxBufferSize=1MB)`；工具实现、描述、注解、path-only 契约不变。
+- 依赖 `@modelcontextprotocol/server@2.4.0` + `zod@4.6.7`；Bun 打包后 `dist/server.mjs` 约 0.90 MB（手写版约 0.10 MB），运行时仍是单文件。
+- 行为变化（由 SDK 决定）：工具 schema 校验失败返回 `isError` 工具结果而非 `-32602`；非法 JSON/JSON-RPC 帧被 transport 丢弃而非返回 `-32700`/`-32600`；无 `-32002` 初始化门禁；stdin EOF 中止未完成请求；`ttlMs` 默认 0。
+- 适配层保留：`Semaphore(32)` 限制工具调用并发；为只带 `protocolVersion` 的 legacy `initialize` 补默认 `capabilities`/`clientInfo`；`runMcp` 保持原签名并支持自定义流。
+- 验证：`tsc` 0；全量 252 tests（251 pass / 1 POSIX skip，其中 `mcp.test.ts` 43 项）；`build` + `build:hosts` 通过；OpenCode `2026-07-28`/`auto`/`legacy` 均 `connected`；Codex 0.169 与 Agy 1.5.24 实际调用 `search_skills` 并拿到路径。
 
 ---
 
@@ -664,7 +668,7 @@ Measure-Command { node dist\server.mjs status --json | Out-Null }
 
 ### Phase 2：MCP + CLI + 分发
 
-10. `mcp.ts` + `mcp.test.ts`（2 工具、错误矩阵、背压）
+10. `mcp.ts` + `mcp.test.ts`（官方 SDK v2 双协议、2 工具、错误/背压矩阵）
 11. `cli.ts` + `cli.test.ts`（search/locate/hint/status）
 12. `index.ts` 分发
 13. `bun build --target=node` → `dist/server.mjs`；Node 26 e2e

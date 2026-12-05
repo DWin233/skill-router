@@ -19,5 +19,9 @@
   "devDependencies": {
     "@types/node": "26.6.5",
     "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "zod": "4.6.7"
   }
 }
