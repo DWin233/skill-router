@@ -8,8 +8,18 @@ const SERVER_VERSION: string = pkg.version;
 const MAX_LINE = 1024 * 1024;
 const MAX_INFLIGHT = 32;
 const FALLBACK_VERSION = "2025-11-25";
-const UNSUPPORTED_VERSION = "2026-07-28";
-const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"];
+const MODERN_VERSION = "2026-07-28";
+const LEGACY_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"];
+// server/discover advertises only versions served with modern per-request
+// semantics; legacy revisions are negotiated through initialize.
+const MODERN_VERSIONS = [MODERN_VERSION];
+const SERVER_INFO = { name: "skill-router", version: SERVER_VERSION };
+const CAPABILITIES = { tools: { listChanged: false } };
+const META_PROTOCOL = "io.modelcontextprotocol/protocolVersion";
+const META_CLIENT_CAPS = "io.modelcontextprotocol/clientCapabilities";
+const META_CLIENT_INFO = "io.modelcontextprotocol/clientInfo";
+const META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
+const DISCOVER_TTL_MS = 300_000;
 const INSTRUCTIONS =
   "Use search_skills when a task may need a local specialized skill; read the returned SKILL.md path natively. Do not ask the router for file contents.";
 
@@ -75,12 +85,73 @@ function result(id: unknown, value: unknown) {
   return { jsonrpc: "2.0", id, result: value };
 }
 
-function error(id: unknown, code: number, message: string) {
-  return { jsonrpc: "2.0", id: id ?? null, error: { code, message } };
+function error(id: unknown, code: number, message: string, data?: unknown) {
+  return {
+    jsonrpc: "2.0",
+    id: id ?? null,
+    error: { code, message, ...(data === undefined ? {} : { data }) },
+  };
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+type RequestEra =
+  | { era: "legacy" }
+  | { era: "modern" }
+  | { era: "bad"; code: number; message: string; data?: unknown };
+
+/**
+ * 2026-07-28 has no handshake: every request declares its version and client
+ * capabilities in params._meta. A _meta without an MCP protocol version (for
+ * example only progressToken) still belongs to the legacy era.
+ */
+function classifyRequest(params: unknown): RequestEra {
+  if (params === undefined) return { era: "legacy" };
+  if (!isPlainObject(params)) return { era: "bad", code: -32602, message: "invalid params" };
+  const meta = params._meta;
+  if (meta === undefined) return { era: "legacy" };
+  if (!isPlainObject(meta)) {
+    return { era: "bad", code: -32602, message: "invalid params: params._meta must be an object" };
+  }
+  const version = meta[META_PROTOCOL];
+  const hasModernField =
+    version !== undefined || meta[META_CLIENT_CAPS] !== undefined || meta[META_CLIENT_INFO] !== undefined;
+  if (!hasModernField) return { era: "legacy" };
+  if (typeof version !== "string") {
+    return {
+      era: "bad",
+      code: -32602,
+      message: "invalid params: params._meta[io.modelcontextprotocol/protocolVersion] must be a string",
+    };
+  }
+  if (version !== MODERN_VERSION) {
+    return {
+      era: "bad",
+      code: -32022,
+      message: "Unsupported protocol version",
+      data: { supported: MODERN_VERSIONS, requested: version },
+    };
+  }
+  if (!isPlainObject(meta[META_CLIENT_CAPS])) {
+    return {
+      era: "bad",
+      code: -32602,
+      message:
+        "invalid params: params._meta[io.modelcontextprotocol/clientCapabilities] must be an object",
+    };
+  }
+  return { era: "modern" };
+}
+
+/** Modern results are polymorphic and carry server identity on every response. */
+function modernResult(value: Record<string, unknown>): Record<string, unknown> {
+  return {
+    resultType: "complete",
+    ...value,
+    _meta: { [META_SERVER_INFO]: SERVER_INFO },
+  };
 }
 
 const SEARCH_KEYS = new Set(["query", "limit", "root"]);
@@ -118,7 +189,7 @@ async function callTool(catalog: Catalog, name: string, args: Record<string, unk
     if ([...args.id].length > 200) throw new CatalogError("INVALID_ID", "id exceeds 200 characters");
     return catalog.locate(args.id);
   }
-  throw new CatalogError("METHOD_NOT_FOUND", `unknown tool: ${name}`);
+  throw new CatalogError("METHOD_NOT_FOUND", `Unknown tool: ${name}`);
 }
 
 /** Serialize tool calls: at most `size` may be in flight, the rest wait their turn. */
@@ -249,9 +320,9 @@ export async function runMcp(catalog: Catalog, streams: McpStreams = {}): Promis
     track(send(result(id, value)));
   };
 
-  const sendError = (id: unknown, code: number, message: string): void => {
+  const sendError = (id: unknown, code: number, message: string, data?: unknown): void => {
     if (id === undefined && code !== -32700 && code !== -32600) return; // notification: no reply
-    track(send(error(id, code, message)));
+    track(send(error(id, code, message, data)));
   };
 
   const handleInitialize = (id: unknown, params: unknown): void => {
@@ -261,25 +332,42 @@ export async function runMcp(catalog: Catalog, streams: McpStreams = {}): Promis
     }
     const requested =
       isPlainObject(params) && typeof params.protocolVersion === "string" ? params.protocolVersion : undefined;
-    if (requested === UNSUPPORTED_VERSION) {
+    if (requested === MODERN_VERSION) {
       sendError(
         id,
         -32602,
-        `unsupported protocol version: ${UNSUPPORTED_VERSION}; only legacy versions <= ${FALLBACK_VERSION} are supported`,
+        `unsupported protocol version: ${MODERN_VERSION} via initialize; modern clients must use server/discover and per-request _meta; legacy initialize supports versions <= ${FALLBACK_VERSION}`,
       );
       return;
     }
-    const version = requested !== undefined && SUPPORTED_VERSIONS.includes(requested) ? requested : FALLBACK_VERSION;
+    const version = requested !== undefined && LEGACY_VERSIONS.includes(requested) ? requested : FALLBACK_VERSION;
     initialized = true;
     sendResult(id, {
       protocolVersion: version,
-      capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: "skill-router", version: SERVER_VERSION },
+      capabilities: CAPABILITIES,
+      serverInfo: SERVER_INFO,
       instructions: INSTRUCTIONS,
     });
   };
 
-  const runTool = async (id: unknown, name: string, args: Record<string, unknown>): Promise<void> => {
+  const handleDiscover = (id: unknown): void => {
+    sendResult(id, {
+      resultType: "complete",
+      supportedVersions: MODERN_VERSIONS,
+      capabilities: CAPABILITIES,
+      instructions: INSTRUCTIONS,
+      ttlMs: DISCOVER_TTL_MS,
+      cacheScope: "private",
+      _meta: { [META_SERVER_INFO]: SERVER_INFO },
+    });
+  };
+
+  const runTool = async (
+    id: unknown,
+    name: string,
+    args: Record<string, unknown>,
+    modern: boolean,
+  ): Promise<void> => {
     try {
       const value = await limits.run(() => callTool(catalog, name, args));
       let text: string;
@@ -289,19 +377,25 @@ export async function runMcp(catalog: Catalog, streams: McpStreams = {}): Promis
         await send(error(id, -32603, "internal error: tool result is not serializable"));
         return;
       }
-      await send(result(id, { content: [{ type: "text", text }] }));
+      const payload = { content: [{ type: "text", text }] };
+      await send(result(id, modern ? modernResult(payload) : payload));
     } catch (err) {
       if (err instanceof ProtocolError) {
         await send(error(id, err.code, err.message));
         return;
       }
       if (err instanceof CatalogError && err.code === "METHOD_NOT_FOUND") {
-        await send(error(id, -32601, err.message));
+        // Both legacy and modern tool specs require -32602 for unknown tools.
+        await send(error(id, -32602, err.message));
         return;
       }
       const message = err instanceof Error ? err.message : String(err);
       const errorCode = err instanceof CatalogError ? err.code : "INTERNAL_ERROR";
-      await send(result(id, { content: [{ type: "text", text: JSON.stringify({ code: errorCode, message }) }], isError: true }));
+      const payload = {
+        content: [{ type: "text", text: JSON.stringify({ code: errorCode, message }) }],
+        isError: true,
+      };
+      await send(result(id, modern ? modernResult(payload) : payload));
     }
   };
 
@@ -328,6 +422,10 @@ export async function runMcp(catalog: Catalog, streams: McpStreams = {}): Promis
     }
     const request = parsed as JsonRpcRequest;
     const id = request.id;
+    if (id !== undefined && typeof id !== "string" && typeof id !== "number") {
+      sendError(null, -32600, "invalid request: id must be a string or number");
+      return;
+    }
     if (request.jsonrpc !== "2.0") {
       // Invalid-version notifications are one-way; requests get an error.
       if (id !== undefined) sendError(id, -32600, "invalid request: jsonrpc must be \"2.0\"");
@@ -340,20 +438,60 @@ export async function runMcp(catalog: Catalog, streams: McpStreams = {}): Promis
     }
     // Every notification, known or unknown, is one-way.
     if (method.startsWith("notifications/")) return;
+    if (method === "server/discover") {
+      const era = classifyRequest(request.params);
+      if (era.era === "bad") {
+        sendError(id, era.code, era.message, era.data);
+        return;
+      }
+      if (era.era !== "modern") {
+        sendError(
+          id,
+          -32602,
+          "invalid params: server/discover requires _meta with protocolVersion and clientCapabilities",
+        );
+        return;
+      }
+      handleDiscover(id);
+      return;
+    }
     if (method === "initialize") {
+      const era = classifyRequest(request.params);
+      if (era.era === "bad") {
+        sendError(id, era.code, era.message, era.data);
+        return;
+      }
+      if (era.era === "modern") {
+        sendError(id, -32601, "method not found: initialize was removed in 2026-07-28");
+        return;
+      }
       handleInitialize(id, request.params);
       return;
     }
-    if (!initialized) {
+    const era = classifyRequest(request.params);
+    if (era.era === "bad") {
+      sendError(id, era.code, era.message, era.data);
+      return;
+    }
+    const modern = era.era === "modern";
+    if (!modern && !initialized) {
       sendError(id, -32002, "server not initialized");
       return;
     }
     if (method === "ping") {
+      // ping was removed from the modern revision.
+      if (modern) {
+        sendError(id, -32601, "method not found: ping was removed in 2026-07-28");
+        return;
+      }
       sendResult(id, {});
       return;
     }
     if (method === "tools/list") {
-      sendResult(id, { tools: TOOLS });
+      const payload = modern
+        ? { tools: TOOLS, ttlMs: DISCOVER_TTL_MS, cacheScope: "private" }
+        : { tools: TOOLS };
+      sendResult(id, modern ? modernResult(payload) : payload);
       return;
     }
     if (method === "tools/call") {
@@ -374,7 +512,7 @@ export async function runMcp(catalog: Catalog, streams: McpStreams = {}): Promis
       }
       if (id === undefined) return;
       const args = (rawArgs ?? {}) as Record<string, unknown>;
-      track(runTool(id, name, args));
+      track(runTool(id, name, args, modern));
       return;
     }
     if (method === "prompts/list" || method === "resources/list" || method === "resources/templates/list") {

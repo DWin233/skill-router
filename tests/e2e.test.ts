@@ -284,6 +284,48 @@ test(
 );
 
 test(
+  "built server.mjs serves 2026-07-28 statelessly via server/discover",
+  { skip: buildSkip },
+  async () => {
+    const client = startServer();
+    try {
+      const meta = {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+        "io.modelcontextprotocol/clientInfo": { name: "e2e", version: "1.0.0" },
+      };
+
+      const discover = await client.request("server/discover", { _meta: meta });
+      assert.equal(discover.result.resultType, "complete");
+      assert.ok(discover.result.supportedVersions.includes("2026-07-28"));
+      assert.deepEqual(discover.result.capabilities, { tools: { listChanged: false } });
+      assert.equal(discover.result._meta["io.modelcontextprotocol/serverInfo"].name, "skill-router");
+      assert.equal(typeof discover.result.ttlMs, "number");
+      assert.equal(discover.result.cacheScope, "private");
+
+      const tools = await client.request("tools/list", { _meta: meta });
+      assert.equal(tools.result.resultType, "complete");
+      assert.equal(tools.result.tools.length, 2);
+      assert.equal(typeof tools.result.ttlMs, "number");
+      assert.equal(tools.result.cacheScope, "private");
+
+      const search = await client.request("tools/call", {
+        name: "search_skills",
+        arguments: { query: "alpha widget" },
+        _meta: meta,
+      });
+      assert.equal(search.result.resultType, "complete");
+      const payload = JSON.parse(search.result.content[0].text);
+      assert.equal(payload.results[0].id, "alpha-tool");
+
+      assert.deepEqual(client.parseErrors, []);
+    } finally {
+      client.close();
+    }
+  },
+);
+
+test(
   "built CLI status/search/hint work against the fixture config",
   { skip: buildSkip },
   async () => {

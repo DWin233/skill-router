@@ -5,7 +5,7 @@
 - 2 个只读 MCP 工具：`search_skills`、`locate_skill`
 - CLI：`mcp`、`search`、`locate`、`hint`、`status`
 - 零运行时依赖（仅使用 Node 26 内置模块）
-- MCP stdio，只实现 legacy 协议 `<= 2025-11-25`；显式请求 `2026-07-28` 会明确失败（原因见 [MCP 协议版本](#mcp-协议版本)）
+- MCP stdio，双协议栈：现代 `2026-07-28`（`server/discover` + 每请求 `_meta`）与 legacy `<= 2025-11-25`（`initialize` 握手），见 [MCP 协议版本](#mcp-协议版本)
 
 ## 快速开始
 
@@ -115,13 +115,14 @@ node dist/server.mjs --config C:\path\to\config.jsonc
 
 ### MCP 协议版本
 
-服务端是手写的 legacy JSON-RPC：必须先完成 `initialize` 握手，之后才接受 `tools/list` 和 `tools/call`；`initialize` 回显的 `protocolVersion` 就是服务端实际实现的版本。
+服务端是零依赖的手写 JSON-RPC，在同一个 stdio 进程里同时支持两代协议，工具实现完全共用：
 
-`2026-07-28` 是 OpenCode 提供的可选新协议（配置项 `protocol: "2026-07-28"`），它的握手与会话语义和 legacy 不同。本项目没有实现这些语义。如果把 `2026-07-28` 原样回显，客户端会以为服务端支持新协议，后续调用可能以更难定位的方式失败；因此只在客户端**显式**请求该版本时返回 `-32602`，错误信息同时包含请求版本和实际支持的上限 `2025-11-25`。
+- **现代 `2026-07-28`**：无握手、无会话。包括 `server/discover` 在内的每个现代请求都在 `params._meta` 中声明 `io.modelcontextprotocol/protocolVersion` 和 `io.modelcontextprotocol/clientCapabilities`；客户端首包通常是 `server/discover`，服务端返回 `supportedVersions`、`capabilities`、`ttlMs`、`cacheScope`，`serverInfo` 放在结果的 `_meta` 中。`tools/list` 带 `ttlMs` 与 `cacheScope`，现代结果带 `resultType: "complete"`。
+- **legacy `<= 2025-11-25`**：必须先完成 `initialize` 握手；握手完成后即接受 `tools/list` 和 `tools/call`（实现不强制等待 `notifications/initialized`，客户端照常发送也兼容）。`initialize` 回显协商后的版本；未知或缺失版本回落到 `2025-11-25`。
 
-未知版本或缺失版本会回落到 `2025-11-25`，不会报错。OpenCode 默认使用 `legacy`；`auto` 在探测新协议失败后也会回退到 legacy。需要跳过探测时，在 OpenCode 的 MCP 配置里设置 `"protocol": "legacy"`。
+`server/discover.supportedVersions` 只列服务端能按现代语义处理的版本（当前只有 `2026-07-28`）；legacy 版本通过 `initialize` 协商。现代请求声明的版本不受支持时返回 `-32022`，错误 `data` 同时给出 `supported` 和 `requested`，便于客户端重试；缺少 `clientCapabilities` 返回 `-32602`。现代协议已移除 `ping`，现代请求上下文中的 `ping` 返回 `-32601`。
 
-如果将来必须支持 `2026-07-28`，需要实现新的握手与工具语义并补齐测试，而不是只把版本号加进白名单。
+OpenCode 的 `protocol` 有三种取值：`auto`（默认，先用 `server/discover` 探测 `2026-07-28`，失败回退 legacy）、`legacy`（直接 `initialize`）、`2026-07-28`（固定现代协议，不支持则连接失败）。三种模式均已用真实 OpenCode 完成连接验证（均报告 `connected`）。
 
 ## CLI
 

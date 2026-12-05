@@ -111,9 +111,12 @@ Select-String -Path 'C:\Users\WJY\.skills-manager\skills\*\SKILL.md' -Pattern '^
 
 ### D4. MCP 协议
 
-- 版本：`2025-11-25`、`2025-06-18`、`2025-03-26`、`2024-11-05`、`2024-10-07`；未知版本回 `2025-11-25`。
+- 双协议栈，共用同一套工具实现：
+  - 现代 `2026-07-28`：无 `initialize` / `notifications/initialized`；首包通常是 `server/discover`；包括它在内的每个请求都在 `params._meta` 携带 `protocolVersion` + `clientCapabilities`；结果带 `resultType: "complete"`；`server/discover` / `tools/list` 带 `ttlMs` + `cacheScope`；`serverInfo` 在结果 `_meta` 中。
+  - Legacy `2025-11-25`、`2025-06-18`、`2025-03-26`、`2024-11-05`、`2024-10-07`：`initialize` 握手后服务；未知/缺失版本回 `2025-11-25`。
+- `server/discover.supportedVersions` 只列现代版本（`2026-07-28`），legacy 版本通过 `initialize` 协商；现代请求版本不支持 → `-32022` + `data.supported` / `data.requested`；缺 `clientCapabilities` → `-32602`。
 - capabilities 仅 `{ tools: { listChanged: false } }`；不声明 prompts/resources/logging。
-- `prompts/list` / `resources/list` → `-32601`。
+- `prompts/list` / `resources/list` → `-32601`；现代协议已移除 `ping`，现代请求 → `-32601`。
 - 串行 stdout 写队列，尊重 `write()` 返回值并等待 `drain`；处理 `EPIPE` 与 EOF 前 flush。
 
 ### D5. Path-only
@@ -495,7 +498,7 @@ JSONC 解析自实现：字符串感知剥离 `//`、`/* */`、尾逗号；不�
 - `notifications/initialized`、`notifications/cancelled` 不回包。
 - stdout：串行写队列；`write()` 返回 false 时等待 `drain`；`EPIPE` 静默退出；stdin EOF 时等待挂起响应写完再退出。
 - **输入/并发上限**：单行 ≤ 1 MB；最大 in-flight 32；输出队列高水位时 `stdin.pause()`，`drain` 后恢复。测试需覆盖 100 个突发请求、客户端暂停读取、`id:0`、粘包/分块/CRLF、通知无回包、单工具异常不拖死进程。
-- **协议版本注意**：OpenCode 2.2.5 的 MCP schema 支持 `legacy`（默认，最高 2025-11-25）、`auto`（探测 2026-07-28 后回退）、`2026-07-28`（强制）。本 server 只实现 **legacy ≤ 2025-11-25**；显式 `2026-07-28` 客户端必须收到清晰失败，不能把版本号回显后假装支持。`auto` 应自然回退到 legacy。用真实 OpenCode 客户端各跑一次 legacy/auto，不能只用自己的读写器互测。
+- **协议版本注意**：OpenCode 的 MCP schema 支持 `legacy`（`initialize`，最高 2025-11-25）、`auto`（先探测 2026-07-28，失败回退）、`2026-07-28`（强制现代协议）。本 server 实现完整双协议栈：现代 `2026-07-28`（`server/discover` + 每请求 `_meta`，无握手）与 legacy `≤ 2025-11-25`（`initialize` 握手）。`server/discover` 只列现代版本，legacy 走 `initialize`；现代请求不支持版本 → `-32022`。用真实 OpenCode 客户端各跑一次 legacy/auto/2026-07-28 连接验证，不能只用自己的读写器互测。
 - **响应预算**：默认 5 条结果完整序列化 ≤ 2,000 chars；最大 15 条 ≤ 4,000 chars；断言完整 JSON，不只算 summary。
 - `serverInfo.version` 从 `package.json` 单源读取。
 
@@ -538,9 +541,9 @@ skill-router status [--json] [--check-hosts]        # 检查每个 root/target �
 | `search.test.ts` | 30–50 条调参/留出集（中文/英文/混合/无关键词）、8 条 smoke、负例、prefix 边界（2 KB/40 行/150 token 后）、`summary` 240 句边界、domain 桶、`manualOnly` 过滤、`exclude`、空查询概览、5/15 条完整响应预算 |
 | `catalog.test.ts` | async refresh + `inflight`（50 并发只扫一次）、TTL、mtime 失效、刷新期间 locate 只见完整快照、被 exclude 仍可 `locate`、status 计数 |
 | `hint.test.ts` | 双门控 `score>=4.0 && coverage>=0.5`、负样本 10/10 不触发、`manualOnly` 过滤、早退（<8 字/命令/寒暄）、`--stdin-hook` Codex/Agy JSON、≤80 字摘要、不返回正文 |
-| `mcp.test.ts` | 握手/未知版本/2026-07-28 清晰失败、2 工具 + 注解 + 1,200 chars、`ping`、`-32700/-32600/-32601/-32602/-32002`、batch 拒绝、cancel 无回包、100 突发、暂停读取、背压、EOF flush、stdout 每行一个完整 JSON |
+| `mcp.test.ts` | 双协议栈：legacy 握手/未知版本回落、现代 `server/discover`/`_meta` 校验/`-32022`、2 工具 + 注解 + 1,200 chars、legacy `ping`、现代 `ping` → `-32601`、`-32700/-32600/-32601/-32602/-32002`、batch 拒绝、cancel 无回包、100 突发、暂停读取、背压、EOF flush、stdout 每行一个完整 JSON |
 | `cli.test.ts` | `mcp/search/locate/hint/status`、`status --check-hosts`、`--json` 同构、退出码、stderr 不污染 stdout |
-| `e2e.test.ts` | spawn `node dist/server.mjs` 完成 initialize → tools/list → search → locate；真实 OpenCode legacy/auto 各一次 |
+| `e2e.test.ts` | spawn `node dist/server.mjs` 完成 legacy initialize → tools/list → search → locate，以及现代 server/discover → tools/list → tools/call；真实 OpenCode legacy/auto/2026-07-28 连接验证各一次 |
 | `real-library.test.ts` | 真实库不变量（`indexed === scanned - excluded`、`diagnostics.length === 0`、关键技能存在、逻辑路径与 realPath 均存在）；实体技能 + junction 技能各一；库不存在时 skip |
 
 测试夹具在 `%TEMP%\opencode\skill-router\<case>` 下创建；软链用 `junction`（无需管理员）。
@@ -627,7 +630,7 @@ Measure-Command { node dist\server.mjs status --json | Out-Null }
 - **发现**：`summary` 160 → 240 字（句边界，保留反触发/中文）；`locate` 返回完整 description（≤2,400）与 `topLevelDirs`（单层 readdir，不递归）；空查询返回 `domains` 桶；`@id` 不再对外宣传，已知 ID 走 `locate`。
 - **`disable-model-invocation`**：实测 17 个；解析为 `manualOnly`，hint 过滤，search 标记。
 - **真实库漂移**：238 有效 + 8 悬空 `roadrunner-*`；新增 `broken-symlink` diagnostic，验收改不变量。
-- **MCP**：`initialize.instructions` ≤200 chars；2026-07-28 是 OpenCode opt-in 协议，本 server 只实现 legacy ≤2025-11-25，显式 2026 客户端清晰失败；真实 OpenCode legacy/auto e2e。
+- **MCP**：双协议栈；`initialize.instructions` ≤200 chars；现代 2026-07-28 走 `server/discover` + 每请求 `_meta`（无握手），legacy ≤2025-11-25 走 `initialize`；`server/discover` 只列现代版本；真实 OpenCode legacy/auto/2026-07-28 连接验证。
 - **路径契约**：同时返回逻辑 `path` 与 `realPath`；宿主两侧权限都放行；验收读实体 + junction 各一。
 - **prefix 语义**：只抽取 H1/H2 与触发子句，不把整个 2KB 当评分字段；boundary 回归。
 - **评估**：30–50 条调参/留出集，8 条仅 smoke；`rules` 提权技能不能同时做调参和验收证据。

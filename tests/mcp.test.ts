@@ -208,6 +208,20 @@ async function initialized(rpc: Rpc): Promise<Message> {
   return response;
 }
 
+const MODERN = "2026-07-28";
+const META_PROTOCOL = "io.modelcontextprotocol/protocolVersion";
+const META_CLIENT_CAPS = "io.modelcontextprotocol/clientCapabilities";
+const META_CLIENT_INFO = "io.modelcontextprotocol/clientInfo";
+const META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
+
+function modernMeta(version = MODERN): Record<string, unknown> {
+  return {
+    [META_PROTOCOL]: version,
+    [META_CLIENT_CAPS]: {},
+    [META_CLIENT_INFO]: { name: "test-client", version: "1.0.0" },
+  };
+}
+
 test("initialize reports package.json version, capabilities, and bounded instructions", async () => {
   const rpc = start();
   try {
@@ -235,6 +249,242 @@ test("explicit 2026-07-28 initialize fails clearly with the request id preserved
     assert.match(response.error.message, /2025-11-25/);
     assert.match(response.error.message, /legacy/i);
     assert.equal(response.result, undefined);
+  } finally {
+    rpc.close();
+  }
+});
+
+test("server/discover advertises 2026-07-28 without an initialize handshake", async () => {
+  const rpc = start();
+  try {
+    const response = await rpc.request("server/discover", { _meta: modernMeta() });
+    assert.equal(response.result.resultType, "complete");
+    // Legacy revisions are negotiated via initialize, not advertised here.
+    assert.deepEqual(response.result.supportedVersions, [MODERN]);
+    assert.deepEqual(response.result.capabilities, { tools: { listChanged: false } });
+    assert.equal(response.result._meta[META_SERVER_INFO].name, "skill-router");
+    assert.equal(response.result._meta[META_SERVER_INFO].version, PKG.version);
+    assert.equal(typeof response.result.ttlMs, "number");
+    assert.equal(response.result.cacheScope, "private");
+    assert.match(response.result.instructions, /search_skills/);
+  } finally {
+    rpc.close();
+  }
+});
+
+test("2026-07-28 tools/list and tools/call work statelessly", async () => {
+  const rpc = start();
+  try {
+    const list = await rpc.request("tools/list", { _meta: modernMeta() });
+    assert.equal(list.result.resultType, "complete");
+    assert.deepEqual(
+      list.result.tools.map((tool: { name: string }) => tool.name).sort(),
+      ["locate_skill", "search_skills"],
+    );
+    assert.equal(list.result._meta[META_SERVER_INFO].version, PKG.version);
+    assert.equal(typeof list.result.ttlMs, "number");
+    assert.equal(list.result.cacheScope, "private");
+
+    const call = await rpc.request("tools/call", {
+      name: "search_skills",
+      arguments: { query: "demo" },
+      _meta: modernMeta(),
+    });
+    assert.equal(call.result.resultType, "complete");
+    assert.equal(call.result.content[0].type, "text");
+    assert.equal(call.result._meta[META_SERVER_INFO].name, "skill-router");
+
+    const unknown = await rpc.request("tools/call", {
+      name: "no_such_tool",
+      arguments: {},
+      _meta: modernMeta(),
+    });
+    assert.equal(unknown.error.code, -32602);
+    assert.match(unknown.error.message, /Unknown tool/);
+  } finally {
+    rpc.close();
+  }
+});
+
+test("2026-07-28 tool execution errors are complete results with isError", async () => {
+  const rpc = start();
+  try {
+    const call = await rpc.request("tools/call", {
+      name: "locate_skill",
+      arguments: { id: "missing" },
+      _meta: modernMeta(),
+    });
+    assert.equal(call.result.resultType, "complete");
+    assert.equal(call.result.isError, true);
+    assert.match(call.result.content[0].text, /SKILL_NOT_FOUND/);
+    assert.equal(call.result._meta[META_SERVER_INFO].name, "skill-router");
+  } finally {
+    rpc.close();
+  }
+});
+
+test("2026-07-28 requests missing clientCapabilities are invalid params", async () => {
+  const rpc = start();
+  try {
+    const response = await rpc.request("tools/list", {
+      _meta: { [META_PROTOCOL]: MODERN },
+    });
+    assert.equal(response.error.code, -32602);
+    assert.match(response.error.message, /clientCapabilities/);
+  } finally {
+    rpc.close();
+  }
+});
+
+test("a modern request for an unsupported version gets -32022 with supportedVersions", async () => {
+  const rpc = start();
+  try {
+    const response = await rpc.request("tools/list", {
+      _meta: modernMeta("2025-11-25"),
+    });
+    assert.equal(response.error.code, -32022);
+    assert.equal(response.error.data.requested, "2025-11-25");
+    assert.deepEqual(response.error.data.supported, [MODERN]);
+  } finally {
+    rpc.close();
+  }
+});
+
+test("2026-07-28 no longer accepts ping", async () => {
+  const rpc = start();
+  try {
+    const response = await rpc.request("ping", { _meta: modernMeta() });
+    assert.equal(response.error.code, -32601);
+    assert.match(response.error.message, /ping/);
+  } finally {
+    rpc.close();
+  }
+});
+
+test("server/discover without _meta is invalid params", async () => {
+  const rpc = start();
+  try {
+    const response = await rpc.request("server/discover");
+    assert.equal(response.error.code, -32602);
+    assert.match(response.error.message, /_meta/);
+  } finally {
+    rpc.close();
+  }
+});
+
+test("modern _meta on initialize is rejected without mutating legacy state", async () => {
+  const rpc = start();
+  try {
+    const modernInitialize = await rpc.request("initialize", { _meta: modernMeta() });
+    assert.equal(modernInitialize.error.code, -32601);
+    assert.match(modernInitialize.error.message, /initialize/);
+
+    const unsupported = await rpc.request("initialize", { _meta: modernMeta("2025-11-25") });
+    assert.equal(unsupported.error.code, -32022);
+    assert.deepEqual(unsupported.error.data.supported, [MODERN]);
+
+    const badMeta = await rpc.request("initialize", { _meta: "bad" });
+    assert.equal(badMeta.error.code, -32602);
+
+    // None of the rejected calls may have completed the legacy handshake.
+    const list = await rpc.request("tools/list");
+    assert.equal(list.error.code, -32002);
+  } finally {
+    rpc.close();
+  }
+});
+
+test("non-string and non-number request ids are invalid requests", async () => {
+  const rpc = start();
+  try {
+    rpc.send("initialize", null, { protocolVersion: "2025-11-25" });
+    const response = await rpc.nextMessage();
+    assert.equal(response.id, null);
+    assert.equal(response.error.code, -32600);
+    assert.match(response.error.message, /id/);
+  } finally {
+    rpc.close();
+  }
+});
+
+test("legacy _meta without modern MCP keys stays legacy", async () => {
+  const rpc = start();
+  try {
+    const params = { _meta: { progressToken: "p1" } };
+    const before = await rpc.request("tools/list", params);
+    assert.equal(before.error.code, -32002);
+
+    await initialized(rpc);
+    const after = await rpc.request("tools/list", params);
+    assert.equal(after.result.tools.length, 2);
+    assert.equal(after.result.resultType, undefined);
+  } finally {
+    rpc.close();
+  }
+});
+
+test("modern and legacy eras share one process without leaking state", async () => {
+  const rpc = start();
+  try {
+    const discover = await rpc.request("server/discover", { _meta: modernMeta() });
+    assert.equal(discover.result.resultType, "complete");
+
+    const modernList = await rpc.request("tools/list", { _meta: modernMeta() });
+    assert.equal(modernList.result.resultType, "complete");
+
+    // A modern request must not complete the legacy initialize handshake.
+    const legacyList = await rpc.request("tools/list");
+    assert.equal(legacyList.error.code, -32002);
+
+    const init = await initialized(rpc);
+    assert.equal(init.result.protocolVersion, "2025-11-25");
+    const legacyAfter = await rpc.request("tools/list");
+    assert.equal(legacyAfter.result.tools.length, 2);
+  } finally {
+    rpc.close();
+  }
+});
+
+test("a -32022 discover response still allows legacy initialize fallback", async () => {
+  const rpc = start();
+  try {
+    const discover = await rpc.request("server/discover", { _meta: modernMeta("2027-01-01") });
+    assert.equal(discover.error.code, -32022);
+    assert.deepEqual(discover.error.data.supported, [MODERN]);
+    assert.equal(discover.error.data.requested, "2027-01-01");
+
+    const init = await initialized(rpc);
+    assert.equal(init.result.protocolVersion, "2025-11-25");
+    const list = await rpc.request("tools/list");
+    assert.equal(list.result.tools.length, 2);
+  } finally {
+    rpc.close();
+  }
+});
+
+test("modern _meta edges and string ids", async () => {
+  const rpc = start();
+  try {
+    const withoutClientInfo = await rpc.request("tools/list", {
+      _meta: { [META_PROTOCOL]: MODERN, [META_CLIENT_CAPS]: {} },
+    });
+    assert.equal(withoutClientInfo.result.resultType, "complete");
+
+    const withoutVersion = await rpc.request("tools/list", {
+      _meta: { [META_CLIENT_CAPS]: {} },
+    });
+    assert.equal(withoutVersion.error.code, -32602);
+    assert.match(withoutVersion.error.message, /protocolVersion/);
+
+    const nonObjectMeta = await rpc.request("tools/list", { _meta: "bad" });
+    assert.equal(nonObjectMeta.error.code, -32602);
+
+    rpc.clearMessages();
+    rpc.notify("notifications/cancelled", { _meta: modernMeta() });
+    rpc.send("tools/list", "string-id", { _meta: modernMeta() });
+    const next = await rpc.nextMessage();
+    assert.equal(next.id, "string-id");
+    assert.equal(next.result.resultType, "complete");
   } finally {
     rpc.close();
   }
@@ -366,7 +616,8 @@ test("tools/call parameter validation maps to -32602", async () => {
     assert.equal(nonObjectArgs.error.code, -32602);
 
     const unknownTool = await rpc.request("tools/call", { name: "no_such_tool", arguments: {} });
-    assert.equal(unknownTool.error.code, -32601);
+    assert.equal(unknownTool.error.code, -32602);
+    assert.match(unknownTool.error.message, /Unknown tool/);
     assert.equal(unknownTool.result, undefined);
   } finally {
     rpc.close();
