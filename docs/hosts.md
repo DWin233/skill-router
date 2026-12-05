@@ -49,8 +49,8 @@ MCP server 名称为 `skill-router`，工具是 `search_skills` 和 `locate_skil
 agy plugin validate --strict dist\hosts\agy
 agy plugin install dist\hosts\agy
 
-# 或从 GitHub tag 的插件子目录安装（仓库内 hosts/agy 已自包含）
-agy plugin install https://github.com/DWin233/skill-router/tree/v0.1.0-rc.2/hosts/agy
+# 或从 GitHub 的插件子目录安装（仓库内 hosts/agy 已自包含；正式发版后把 main 换成 tag）
+agy plugin install https://github.com/DWin233/skill-router/tree/main/hosts/agy
 ```
 
 注意事项：

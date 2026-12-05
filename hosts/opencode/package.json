@@ -1,6 +1,6 @@
 {
   "name": "skill-router",
-  "version": "0.1.0-rc.2",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "Path-only skill router plugin for OpenCode V2",
