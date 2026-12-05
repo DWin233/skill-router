@@ -2252,8 +2252,117 @@ class Catalog {
   }
 }
 
-// src/hosts/opencode.ts
+// src/toolset.ts
+var MAX_QUERY_CHARS = 4000;
+var MAX_ID_CHARS = 200;
 var HINT_PREFIX = "[skill-router]";
+var TOOL_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false
+};
+var SEARCH_INPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    query: { type: "string" },
+    limit: { type: "integer", minimum: 1, maximum: 15 },
+    root: { type: "string" }
+  },
+  required: ["query"],
+  additionalProperties: false
+};
+var LOCATE_INPUT_SCHEMA = {
+  type: "object",
+  properties: { id: { type: "string" } },
+  required: ["id"],
+  additionalProperties: false
+};
+var SEARCH_TOOL = {
+  name: "search_skills",
+  description: "Search local skills for specialized workflows when the task may need a skill not already in context. Returns id, summary, absolute SKILL.md path, domain, and size; read the returned path natively. For a known skill id, use locate_skill instead.",
+  inputSchema: SEARCH_INPUT_SCHEMA,
+  annotations: TOOL_ANNOTATIONS
+};
+var LOCATE_TOOL = {
+  name: "locate_skill",
+  description: "Return a skill's full description, absolute SKILL.md path, baseDir, top-level directories, and metadata by id. Does not return file contents or a recursive file list.",
+  inputSchema: LOCATE_INPUT_SCHEMA,
+  annotations: TOOL_ANNOTATIONS
+};
+function isRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function rejectUnknown(input, allowed, code) {
+  for (const key of Object.keys(input)) {
+    if (!allowed.includes(key))
+      throw new CatalogError(code, `unknown field: ${key}`);
+  }
+}
+function parseSearchInput(input) {
+  if (!isRecord(input))
+    throw new CatalogError("INVALID_QUERY", "query must be a string");
+  rejectUnknown(input, ["query", "limit", "root"], "INVALID_QUERY");
+  const query = input.query;
+  if (typeof query !== "string")
+    throw new CatalogError("INVALID_QUERY", "query must be a string");
+  if (query.length > 0 && query.trim() === "") {
+    throw new CatalogError("INVALID_QUERY", "query must not be blank");
+  }
+  if ([...query].length > MAX_QUERY_CHARS) {
+    throw new CatalogError("INVALID_QUERY", "query exceeds 4000 characters");
+  }
+  let limit;
+  if (input.limit !== undefined) {
+    if (typeof input.limit !== "number" || !Number.isInteger(input.limit) || input.limit < 1 || input.limit > 15) {
+      throw new CatalogError("INVALID_QUERY", "limit must be an integer between 1 and 15");
+    }
+    limit = input.limit;
+  }
+  let root;
+  if (input.root !== undefined) {
+    if (typeof input.root !== "string")
+      throw new CatalogError("INVALID_QUERY", "root must be a string");
+    root = input.root;
+  }
+  return {
+    query,
+    ...limit !== undefined ? { limit } : {},
+    ...root !== undefined ? { root } : {}
+  };
+}
+function parseLocateInput(input) {
+  if (!isRecord(input))
+    throw new CatalogError("INVALID_ID", "id must be a string");
+  rejectUnknown(input, ["id"], "INVALID_ID");
+  const id = input.id;
+  if (typeof id !== "string")
+    throw new CatalogError("INVALID_ID", "id must be a string");
+  if (id.trim() === "")
+    throw new CatalogError("INVALID_ID", "id must not be empty");
+  if ([...id].length > MAX_ID_CHARS)
+    throw new CatalogError("INVALID_ID", "id exceeds 200 characters");
+  return { id };
+}
+async function executeSearch(catalog, input) {
+  const parsed = parseSearchInput(input);
+  const options = {};
+  if (parsed.limit !== undefined)
+    options.limit = parsed.limit;
+  if (parsed.root !== undefined)
+    options.root = parsed.root;
+  return catalog.search(parsed.query, options);
+}
+async function executeLocate(catalog, input) {
+  const parsed = parseLocateInput(input);
+  return catalog.locate(parsed.id);
+}
+function formatHintLine(hits) {
+  return hits.map((hit) => `${HINT_PREFIX} ${hit.id} may apply — ${hit.summary} — ${hit.path}`).join(`
+`);
+}
+
+// src/hosts/opencode.ts
 function configPath() {
   return process.env.SKILL_ROUTER_CONFIG?.trim() || fileURLToPath(new URL("./config.jsonc", import.meta.url));
 }
@@ -2268,14 +2377,6 @@ function skillDescription(content) {
   const value = line?.slice("description:".length).trim();
   return value ? value : undefined;
 }
-function isRecord(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-function readArgs(input, tool) {
-  if (!isRecord(input))
-    throw new Error(`${tool}: arguments must be an object`);
-  return input;
-}
 var opencode_default = {
   id: "skill-router",
   async setup(ctx) {
@@ -2284,70 +2385,21 @@ var opencode_default = {
     const description = skillDescription(skillText);
     await ctx.tool.transform((editor) => {
       editor.add({
-        name: "search_skills",
-        description: "Search local skills for specialized workflows when the task may need a skill not already in context. Returns id, summary, absolute SKILL.md path, domain, and size; read the returned path natively. For a known skill id, use locate_skill instead.",
-        input: {
-          type: "object",
-          properties: {
-            query: { type: "string" },
-            limit: { type: "integer", minimum: 1, maximum: 15 },
-            root: { type: "string" }
-          },
-          required: ["query"],
-          additionalProperties: false
-        },
+        name: SEARCH_TOOL.name,
+        description: SEARCH_TOOL.description,
+        input: SEARCH_TOOL.inputSchema,
         options: { codemode: false },
         async execute(input) {
-          const args = readArgs(input, "search_skills");
-          if (typeof args.query !== "string") {
-            throw new Error("search_skills: query must be a string");
-          }
-          if (args.query.length > 8000 || [...args.query].length > 4000) {
-            throw new Error("search_skills: query exceeds 4000 characters");
-          }
-          if (args.query.length > 0 && args.query.trim() === "") {
-            throw new Error("search_skills: query must not be blank");
-          }
-          const opts = {};
-          if (args.limit !== undefined) {
-            if (typeof args.limit !== "number" || !Number.isInteger(args.limit) || args.limit < 1 || args.limit > 15) {
-              throw new Error("search_skills: limit must be an integer between 1 and 15");
-            }
-            opts.limit = args.limit;
-          }
-          if (args.root !== undefined) {
-            if (typeof args.root !== "string") {
-              throw new Error("search_skills: root must be a string");
-            }
-            opts.root = args.root;
-          }
-          const result = await catalog.search(args.query, opts);
-          return { content: JSON.stringify(result) };
+          return { content: JSON.stringify(await executeSearch(catalog, input)) };
         }
       });
       editor.add({
-        name: "locate_skill",
-        description: "Return a skill's full description, absolute SKILL.md path, baseDir, top-level directories, and metadata by id. Does not return file contents or a recursive file list.",
-        input: {
-          type: "object",
-          properties: { id: { type: "string" } },
-          required: ["id"],
-          additionalProperties: false
-        },
+        name: LOCATE_TOOL.name,
+        description: LOCATE_TOOL.description,
+        input: LOCATE_TOOL.inputSchema,
         options: { codemode: false },
         async execute(input) {
-          const args = readArgs(input, "locate_skill");
-          if (typeof args.id !== "string") {
-            throw new Error("locate_skill: id must be a string");
-          }
-          if (args.id.length > 400 || [...args.id].length > 200) {
-            throw new Error("locate_skill: id exceeds 200 characters");
-          }
-          if (args.id.trim() === "") {
-            throw new Error("locate_skill: id must not be empty");
-          }
-          const result = await catalog.locate(args.id);
-          return { content: JSON.stringify(result) };
+          return { content: JSON.stringify(await executeLocate(catalog, input)) };
         }
       });
     });
@@ -2375,11 +2427,9 @@ var opencode_default = {
         const hits = await catalog.hint(text);
         if (hits.length === 0)
           return;
-        const lines = hits.map((hit) => `${HINT_PREFIX} ${hit.id} may apply — ${hit.summary} — ${hit.path}`);
         event.prompt.text = `${text}
 
-${lines.join(`
-`)}`;
+${formatHintLine(hits)}`;
       } catch {}
     });
   }
