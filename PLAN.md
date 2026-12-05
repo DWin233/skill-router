@@ -762,7 +762,7 @@ dist/hosts/codex-marketplace/   # .agents/plugins/marketplace.json + plugins/ski
 ```markdown
 ---
 name: skill-router
-description: Discover and route to 230+ local domain skills not already in context: MATLAB/Simulink, CUDA/NCU profiling, Zotero literature, PDF/OCR (MinerU), Nature paper writing/review/figures, PPT/posters, Mermaid/draw.io diagrams, or any user-named skill. Skip for routine coding or general Q&A.
+description: Discover and route to 230+ local domain skills not already in context, including MATLAB/Simulink, CUDA/NCU profiling, Zotero literature, PDF/OCR (MinerU), Nature paper writing/review/figures, PPT/posters, Mermaid/draw.io diagrams, or any user-named skill. Skip for routine coding or general Q&A.
 ---
 
 # Skill Router
