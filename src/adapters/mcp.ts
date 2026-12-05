@@ -1,18 +1,23 @@
 import { McpServer } from "@modelcontextprotocol/server";
-import type { CallToolResult, JSONRPCMessage } from "@modelcontextprotocol/server";
+import type {
+  CallToolResult,
+  JSONRPCMessage,
+  StandardSchemaWithJSON,
+} from "@modelcontextprotocol/server";
 import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import type { Readable, Writable } from "node:stream";
-import * as z from "zod";
 import pkg from "../../package.json" with { type: "json" };
 import { CatalogError } from "../core/catalog.ts";
 import type { Catalog } from "../core/catalog.ts";
 import {
   executeLocate,
   executeSearch,
-  LOCATE_INPUT_SCHEMA,
+  isPlainObject,
   LOCATE_TOOL,
-  SEARCH_INPUT_SCHEMA,
   SEARCH_TOOL,
+  type LocateInput,
+  type SearchInput,
+  type ToolInputSchema,
 } from "../toolset.ts";
 
 const SERVER_VERSION: string = pkg.version;
@@ -91,6 +96,22 @@ async function runTool(fn: () => Promise<unknown>): Promise<CallToolResult> {
   return { content: [{ type: "text", text }] };
 }
 
+/**
+ * The shared parser owns validation so every invalid call returns the same
+ * {code, message} tool result through runTool. tools/list still exposes the
+ * shared JSON Schema verbatim.
+ */
+function handlerValidatedSchema<T>(schema: ToolInputSchema): StandardSchemaWithJSON<T, T> {
+  return {
+    "~standard": {
+      version: 1,
+      vendor: "skill-router",
+      jsonSchema: { input: () => schema, output: () => schema },
+      validate: (value) => ({ value: value as T }),
+    },
+  };
+}
+
 export function buildServer(catalog: Catalog): McpServer {
   const limits = new Semaphore(MAX_INFLIGHT);
   const server = new McpServer(
@@ -102,7 +123,7 @@ export function buildServer(catalog: Catalog): McpServer {
     SEARCH_TOOL.name,
     {
       description: SEARCH_TOOL.description,
-      inputSchema: z.fromJSONSchema(SEARCH_INPUT_SCHEMA),
+      inputSchema: handlerValidatedSchema<SearchInput>(SEARCH_TOOL.inputSchema),
       annotations: SEARCH_TOOL.annotations,
     },
     async (args) => {
@@ -114,7 +135,7 @@ export function buildServer(catalog: Catalog): McpServer {
     LOCATE_TOOL.name,
     {
       description: LOCATE_TOOL.description,
-      inputSchema: z.fromJSONSchema(LOCATE_INPUT_SCHEMA),
+      inputSchema: handlerValidatedSchema<LocateInput>(LOCATE_TOOL.inputSchema),
       annotations: LOCATE_TOOL.annotations,
     },
     async (args) => {
@@ -123,10 +144,6 @@ export function buildServer(catalog: Catalog): McpServer {
   );
 
   return server;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 /**
@@ -138,7 +155,7 @@ function normalizeInitialize(message: JSONRPCMessage): JSONRPCMessage {
   if (message === null || typeof message !== "object") return message;
   if (!("method" in message) || message.method !== "initialize") return message;
   const params: unknown = message.params;
-  if (!isRecord(params)) return message;
+  if (!isPlainObject(params)) return message;
   if (params.capabilities !== undefined && params.clientInfo !== undefined) return message;
   return {
     ...message,

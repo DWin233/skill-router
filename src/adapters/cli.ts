@@ -331,7 +331,9 @@ export async function runCli(argv: string[], catalog: Catalog, config: Config): 
   if (command === "locate") {
     const id = firstPositional(args);
     if (id === undefined) throw new Error("locate requires an id");
-    if ([...id].length > MAX_ID_CHARS) throw new Error("locate id exceeds 200 characters");
+    if (charLength(id) > MAX_ID_CHARS) {
+      throw new Error(`locate id exceeds ${MAX_ID_CHARS} characters`);
+    }
     const location = await catalog.locate(id);
     if (wantJson) json(location);
     else {

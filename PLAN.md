@@ -92,7 +92,7 @@ Select-String -Path 'C:\Users\WJY\.skills-manager\skills\*\SKILL.md' -Pattern '^
 
 ### D1. MCP 协议层使用官方 SDK v2（2026-12 修订）
 
-原计划手写 JSON-RPC 2.0 stdio、零依赖；为降低协议完备性与后续规范演进风险，改用官方 `@modelcontextprotocol/server@2.4.0` + `zod@4.6.7`。Bun 打包后 `dist/server.mjs` 约 0.90 MB（原手写版约 0.10 MB），运行时仍是单文件、不需要 `node_modules`。工具实现、path-only 契约与 catalog 逻辑不变。
+原计划手写 JSON-RPC 2.0 stdio、零依赖；为降低协议完备性与后续规范演进风险，改用官方 `@modelcontextprotocol/server@2.4.0`（内部依赖 zod）。Bun 打包后 `dist/server.mjs` 约 0.90 MB（原手写版约 0.10 MB），运行时仍是单文件、不需要 `node_modules`。工具实现、path-only 契约与 catalog 逻辑不变。
 
 ### D2. 工具链
 
@@ -117,7 +117,7 @@ Select-String -Path 'C:\Users\WJY\.skills-manager\skills\*\SKILL.md' -Pattern '^
 - `server/discover.supportedVersions` 只列现代版本（`2026-07-28`），legacy 版本通过 `initialize` 协商；现代请求版本不支持 → `-32022` + `data.supported` / `data.requested`；缺 `clientCapabilities` → `-32602`。
 - capabilities 仅 `{ tools: { listChanged: false } }`；不声明 prompts/resources/logging。
 - `prompts/list` / `resources/list` → `-32601`；现代协议已移除 `ping`，现代请求 → `-32601`。
-- 工具参数由 zod strict schema 校验；校验失败按 SDK 约定返回 `isError` 工具结果。非法 JSON / JSON-RPC 帧由 SDK transport 丢弃；单行 >1 MB 触发 transport 错误并关闭连接；stdin EOF 会中止未完成请求。工具调用并发由适配层 `Semaphore(32)` 限制。
+- 工具参数由 `src/toolset.ts` 的 parser 校验；MCP 通过 StandardSchema 适配器暴露同一 JSON Schema 给 `tools/list`；校验失败返回 `isError` 的 `{code,message}` 工具结果。非法 JSON / JSON-RPC 帧由 SDK transport 丢弃；单行 >1 MB 触发 transport 错误并关闭连接；stdin EOF 会中止未完成请求。工具调用并发由适配层 `Semaphore(32)` 限制。
 
 ### D5. Path-only
 
