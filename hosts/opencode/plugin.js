@@ -2255,6 +2255,8 @@ class Catalog {
 // src/toolset.ts
 var MAX_QUERY_CHARS = 4000;
 var MAX_ID_CHARS = 200;
+var LIMIT_MIN = 1;
+var LIMIT_MAX = 15;
 var HINT_PREFIX = "[skill-router]";
 var TOOL_ANNOTATIONS = {
   readOnlyHint: true,
@@ -2266,7 +2268,7 @@ var SEARCH_INPUT_SCHEMA = {
   type: "object",
   properties: {
     query: { type: "string" },
-    limit: { type: "integer", minimum: 1, maximum: 15 },
+    limit: { type: "integer", minimum: LIMIT_MIN, maximum: LIMIT_MAX },
     root: { type: "string" }
   },
   required: ["query"],
@@ -2290,8 +2292,11 @@ var LOCATE_TOOL = {
   inputSchema: LOCATE_INPUT_SCHEMA,
   annotations: TOOL_ANNOTATIONS
 };
-function isRecord(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+function isPlainObject(value) {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
 }
 function rejectUnknown(input, allowed, code) {
   for (const key of Object.keys(input)) {
@@ -2300,9 +2305,9 @@ function rejectUnknown(input, allowed, code) {
   }
 }
 function parseSearchInput(input) {
-  if (!isRecord(input))
+  if (!isPlainObject(input))
     throw new CatalogError("INVALID_QUERY", "query must be a string");
-  rejectUnknown(input, ["query", "limit", "root"], "INVALID_QUERY");
+  rejectUnknown(input, Object.keys(SEARCH_INPUT_SCHEMA.properties), "INVALID_QUERY");
   const query = input.query;
   if (typeof query !== "string")
     throw new CatalogError("INVALID_QUERY", "query must be a string");
@@ -2310,20 +2315,22 @@ function parseSearchInput(input) {
     throw new CatalogError("INVALID_QUERY", "query must not be blank");
   }
   if ([...query].length > MAX_QUERY_CHARS) {
-    throw new CatalogError("INVALID_QUERY", "query exceeds 4000 characters");
+    throw new CatalogError("INVALID_QUERY", `query exceeds ${MAX_QUERY_CHARS} characters`);
   }
   let limit;
-  if (input.limit !== undefined) {
-    if (typeof input.limit !== "number" || !Number.isInteger(input.limit) || input.limit < 1 || input.limit > 15) {
-      throw new CatalogError("INVALID_QUERY", "limit must be an integer between 1 and 15");
+  if (Object.hasOwn(input, "limit")) {
+    const value = input.limit;
+    if (typeof value !== "number" || !Number.isInteger(value) || value < LIMIT_MIN || value > LIMIT_MAX) {
+      throw new CatalogError("INVALID_QUERY", `limit must be an integer between ${LIMIT_MIN} and ${LIMIT_MAX}`);
     }
-    limit = input.limit;
+    limit = value;
   }
   let root;
-  if (input.root !== undefined) {
-    if (typeof input.root !== "string")
+  if (Object.hasOwn(input, "root")) {
+    const value = input.root;
+    if (typeof value !== "string")
       throw new CatalogError("INVALID_QUERY", "root must be a string");
-    root = input.root;
+    root = value;
   }
   return {
     query,
@@ -2332,16 +2339,17 @@ function parseSearchInput(input) {
   };
 }
 function parseLocateInput(input) {
-  if (!isRecord(input))
+  if (!isPlainObject(input))
     throw new CatalogError("INVALID_ID", "id must be a string");
-  rejectUnknown(input, ["id"], "INVALID_ID");
+  rejectUnknown(input, Object.keys(LOCATE_INPUT_SCHEMA.properties), "INVALID_ID");
   const id = input.id;
   if (typeof id !== "string")
     throw new CatalogError("INVALID_ID", "id must be a string");
   if (id.trim() === "")
     throw new CatalogError("INVALID_ID", "id must not be empty");
-  if ([...id].length > MAX_ID_CHARS)
-    throw new CatalogError("INVALID_ID", "id exceeds 200 characters");
+  if ([...id].length > MAX_ID_CHARS) {
+    throw new CatalogError("INVALID_ID", `id exceeds ${MAX_ID_CHARS} characters`);
+  }
   return { id };
 }
 async function executeSearch(catalog, input) {
