@@ -4,6 +4,7 @@ import { Catalog, CatalogError } from "../core/catalog.ts";
 import { isPathInside, safeRealpath } from "../core/security.ts";
 import type { Config } from "../core/types.ts";
 import { MAX_ID_CHARS, MAX_QUERY_CHARS, formatHintLine } from "../toolset.ts";
+import { runHttp } from "./http.ts";
 import { runMcp } from "./mcp.ts";
 
 /** Hard input caps (argument errors, exit code 1). */
@@ -299,6 +300,19 @@ export async function runCli(argv: string[], catalog: Catalog, config: Config): 
   const command = args.shift() ?? "mcp";
   if (command === "mcp") {
     await runMcp(catalog);
+    return 0;
+  }
+  if (command === "serve") {
+    const host = takeFlag(args, ["--host"]) ?? "127.0.0.1";
+    const portRaw = takeFlag(args, ["--port"]);
+    let port = 47321;
+    if (portRaw !== undefined) {
+      if (!/^\d+$/.test(portRaw) || Number(portRaw) < 1 || Number(portRaw) > 65535) {
+        throw new Error("port must be an integer between 1 and 65535");
+      }
+      port = Number(portRaw);
+    }
+    await runHttp(catalog, { host, port });
     return 0;
   }
   const wantJson = takeBoolean(args, "--json");
