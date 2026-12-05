@@ -3,7 +3,7 @@
   "version": "0.1.0-rc.1",
   "private": true,
   "type": "module",
-  "description": "Path-only local skill router: MCP stdio + CLI",
+  "description": "Path-only local skill router: local HTTP MCP daemon + CLI",
   "engines": {
     "node": ">=26"
   },
@@ -11,11 +11,8 @@
     "test": "node --test",
     "test:file": "node --test",
     "typecheck": "tsc --noEmit",
-    "build:mcp": "bun build src/index.ts --target=node --format=esm --outfile dist/server.mjs",
-    "build:hosts": "bun run scripts/build-hosts.ts",
     "build:exe": "bun build src/index.ts --compile --minify --outfile dist/skill-router.exe",
-    "build": "bun run build:mcp",
-    "build:all": "bun run build && bun run build:hosts",
+    "install:hosts": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-hosts.ps1",
     "verify": "node --test && tsc --noEmit"
   },
   "devDependencies": {

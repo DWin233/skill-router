@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${PLUGIN_ROOT}/bin/server.mjs\" hint --stdin-hook codex",
+            "command": "node \"{{SKILL_ROUTER_REPO}}/src/index.ts\" hint --stdin-hook codex --config \"{{SKILL_ROUTER_CONFIG}}\"",
             "timeout": 10,
             "statusMessage": "Routing skills"
           }

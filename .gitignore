@@ -2,5 +2,4 @@ node_modules/
 dist/
 *.exe
 .tmp/
-# Personal config; hosts always build from config.template.jsonc.
-hosts/config.jsonc
+

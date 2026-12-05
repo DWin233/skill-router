@@ -4,7 +4,8 @@
     "skill-router": {
       "type": "stdio",
       "command": "node",
-      "args": ["${PLUGIN_ROOT}/bin/server.mjs", "mcp"]
+      "args": ["{{SKILL_ROUTER_REPO}}/src/index.ts", "mcp"],
+      "env": { "SKILL_ROUTER_CONFIG": "{{SKILL_ROUTER_CONFIG}}" }
     }
   }
 }

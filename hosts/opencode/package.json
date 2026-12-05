@@ -7,6 +7,6 @@
   "exports": {
     ".": "./plugin.js"
   },
-  "files": ["plugin.js", "skills", "config.jsonc"],
+  "files": ["plugin.js", "skills"],
   "engines": { "node": ">=20" }
 }

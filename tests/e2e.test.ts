@@ -6,21 +6,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-// End-to-end test against the built artifact (`dist/server.mjs`), not src.
-// There is no real OpenCode client in this test: the legacy/auto real-client
-// handshake is a manual acceptance step (see docs/protocol.md and
-// docs/development.md). This file drives
+// End-to-end test against the real entry point (`src/index.ts`) driven with
+// node, not a built artifact. There is no real OpenCode client in this test:
+// the legacy/auto real-client handshake is a manual acceptance step (see
+// docs/protocol.md and docs/development.md). This file drives
 // the stdio protocol with its own JSON-RPC reader plus the CLI smoke commands.
 //
-// `bun run build` runs in `before`; if bun is unavailable the whole file is
-// skipped so the suite still passes on a machine without the build tool.
+// `buildFixture` only writes the temp skill library and its config; there is no
+// build step, so the suite runs on a plain checkout with dependencies installed.
 
 const ROOT = path.resolve(import.meta.dirname, "..");
-const SERVER = path.join(ROOT, "dist", "server.mjs");
-
-const bunProbe = spawnSync("bun", ["--version"], { cwd: ROOT, encoding: "utf8", timeout: 30_000 });
-const hasBun = bunProbe.status === 0;
-const buildSkip = hasBun ? false : "bun is not available; cannot build dist/server.mjs";
+const SERVER = path.join(ROOT, "src", "index.ts");
 
 let tempDir = "";
 let libDir = "";
@@ -56,18 +52,6 @@ function writeFixtureSkill(library: string, name: string, options: FixtureOption
 }
 
 function buildFixture(): void {
-  const created = spawnSync("bun", ["run", "build"], {
-    cwd: ROOT,
-    encoding: "utf8",
-    timeout: 180_000,
-  });
-  assert.equal(
-    created.status,
-    0,
-    `bun run build failed\nstdout:\n${created.stdout ?? ""}\nstderr:\n${created.stderr ?? ""}`,
-  );
-  assert.ok(fs.existsSync(SERVER), `build did not produce ${SERVER}`);
-
   tempDir = path.join(os.tmpdir(), "opencode", "skill-router", "e2e", randomUUID());
   libDir = path.join(tempDir, "library");
   fs.mkdirSync(libDir, { recursive: true });
@@ -189,7 +173,6 @@ function runCli(args: string[]) {
 }
 
 before(async () => {
-  if (!hasBun) return;
   buildFixture();
 });
 
@@ -203,8 +186,7 @@ after(() => {
 });
 
 test(
-  "built server.mjs completes initialize -> tools -> search/locate -> ping",
-  { skip: buildSkip },
+  "src/index.ts completes initialize -> tools -> search/locate -> ping",
   async () => {
     const client = startServer();
     try {
@@ -285,8 +267,7 @@ test(
 );
 
 test(
-  "built server.mjs serves 2026-07-28 statelessly via server/discover",
-  { skip: buildSkip },
+  "src/index.ts serves 2026-07-28 statelessly via server/discover",
   async () => {
     const client = startServer();
     try {
@@ -327,8 +308,7 @@ test(
 );
 
 test(
-  "built CLI status/search/hint work against the fixture config",
-  { skip: buildSkip },
+  "CLI status/search/hint work against the fixture config",
   async () => {
     const statusRun = runCli(["status", "--json"]);
     assert.equal(statusRun.status, 0, `status failed: ${statusRun.stderr}`);
