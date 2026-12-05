@@ -4,8 +4,8 @@
 
 - 2 个只读 MCP 工具：`search_skills`、`locate_skill`
 - 本地 HTTP MCP daemon：默认 `127.0.0.1:47321`，MCP 端点是 `/mcp`，健康检查是 `/health`
-- daemon 由 Node.js 26 直接运行 TypeScript 源码，不需要构建；`dist/server.mjs` 只用于冻结的 rc.1 宿主插件 fallback
-- 共享 daemon + 薄宿主配置；`hosts/*` 插件包保留为 rc.1 fallback，不再需要重装
+- daemon 由 Node.js 26 直接运行 TypeScript 源码，不需要构建；依赖从 `node_modules` 解析
+- 共享 daemon + 宿主 HTTP MCP 配置；可选 thin 宿主插件模板（不打包）
 - CLI：`mcp`、`serve`、`daemon start|stop|status|restart`、`install-skill`、`search`、`locate`、`hint`、`status`
 - MCP 双协议：现代 `2026-07-28`（`server/discover` + 每请求 `_meta`）与 legacy `<= 2025-11-25`（`initialize` 握手）
 - 不修改宿主配置，不把中央技能库注册为宿主原生 skills root；索引只读取 `SKILL.md` 的 frontmatter 和正文前缀
@@ -90,7 +90,7 @@ node src/index.ts install-skill --host codex|agy|opencode|all [--force]
 
 ### 5. 接入宿主
 
-宿主通过 HTTP 远程 MCP 连接 daemon，不需要安装本地插件。Codex、Agy、OpenCode 的配置片段和 Agy headless 权限说明见 [宿主集成](docs/hosts.md)。
+宿主通过 HTTP 远程 MCP 连接 daemon。Codex、Agy、OpenCode 的配置片段和 Agy headless 权限说明见 [宿主集成](docs/hosts.md)；需要随插件分发 bootstrap skill 或 hook 时，用 thin 插件模板（不打包）。
 
 ### 6. 开机自启（Task Scheduler）
 
@@ -142,16 +142,22 @@ node src/index.ts status [--json] [--check-hosts]
 
 `hint --stdin-hook codex|agy` 用 stdin JSON 接收宿主 prompt，输出宿主需要的 JSON。hook 是可选增强；MCP 的 `instructions` 和工具描述才是基础触发器。接入方法见 [使用说明](docs/usage.md#宿主-hook-可选)。
 
-## 冻结的 rc.1 宿主插件（fallback）
+## 可选：thin 宿主插件（不打包）
 
-`hosts/{codex,agy,opencode}` 和 `dist/hosts/*` 保留为 rc.1 的自包含插件包，供无法使用 HTTP MCP 的宿主或回滚场景使用。它们与 daemon 是两条独立路径：daemon 不读取这些包，也不需要 `npm run build` / `npm run build:hosts`。只有在维护 fallback 时才需要 Bun：
+宿主的远程 HTTP MCP 不可用，或需要随插件分发 bootstrap skill / hook 时，可以用 thin 模板。仓库里的 `hosts/{codex,agy,opencode}` 只是占位模板，不含打包后的 server 或 plugin：
 
 ```powershell
-npm run build          # dist/server.mjs（冻结 fallback）
-npm run build:hosts    # 刷新 hosts/{codex,agy,opencode} 与 dist/hosts/*
+powershell -ExecutionPolicy Bypass -File scripts\install-hosts.ps1
+# 或：npm run install:hosts
 ```
 
-插件安装方式见 [宿主集成](docs/hosts.md)。
+脚本把模板渲染到 `%LOCALAPPDATA%\skill-router\hosts`（默认，可用参数改路径）并打印各宿主的安装命令；它不修改任何宿主配置。
+
+代价：thin 插件不是自包含分发。它要求本机保留仓库 checkout、Node.js 26+ 和 `npm ci` 后的 `node_modules`，只适用于本地 checkout；每个宿主各自启动一个 `node <repo>/src/index.ts mcp` stdio 进程。更新方式是 `git pull` 后重新 `npm ci`，再重新渲染并安装。
+
+## rc.1 fallback
+
+若连仓库 checkout 都不能保留，改用 `v0.1.0-rc.1` tag（commit `76ff668`）：该 tag 仍包含自包含的 `hosts/*` 插件包（含 `bin/server.mjs` 和打包后的 plugin），可直接安装。`dist/*` 是构建产物，不在该 tag 中；插件安装方式见该 tag 下的 `docs/hosts.md`。
 
 ## 文档
 
@@ -161,7 +167,7 @@ npm run build:hosts    # 刷新 hosts/{codex,agy,opencode} 与 dist/hosts/*
 | [检索](docs/search.md) | 索引范围、字段权重、评分、查询语义、评估 |
 | [配置参考](docs/configuration.md) | 配置发现顺序、全部字段、默认值、示例 |
 | [使用说明](docs/usage.md) | 安装、配置准备、CLI/MCP 使用、hook、权限、排错 |
-| [宿主集成](docs/hosts.md) | HTTP MCP 配置、Codex / Agy / OpenCode / Magpie、rc.1 插件 fallback |
+| [宿主集成](docs/hosts.md) | HTTP MCP 配置、Codex / Agy / OpenCode / Magpie、thin 插件模板、rc.1 插件 fallback |
 | [MCP 协议与工具契约](docs/protocol.md) | 工具 schema、双协议、结果与错误语义 |
 | [开发与发布](docs/development.md) | 构建、测试、依赖、验收清单 |
 | [ADR](docs/adr/README.md) | 已锁定的设计决策与理由 |
@@ -171,10 +177,10 @@ npm run build:hosts    # 刷新 hosts/{codex,agy,opencode} 与 dist/hosts/*
 ## 设计约束
 
 - **path-only**：只返回路径和元数据，不读取 `references/`、`scripts/`、`assets/` 内容
-- **不写宿主配置**：安装插件、授予权限都由用户手动完成
+- **不写宿主配置**：安装 bootstrap skill、授予权限都由用户手动完成
 - **不注册原生技能根**：中央库不会作为宿主的 `skills` 目录被全量暴露
-- **单一 daemon**：HTTP 模式由一个本地 daemon 服务所有宿主；stdio 和 `dist/server.mjs` 保留为兼容路径
-- **daemon 无 bundle**：Node 26 直接运行 TypeScript；`dist/*` 只服务冻结的 rc.1 fallback
+- **单一 daemon**：HTTP 模式由一个本地 daemon 服务所有宿主；stdio 保留为兼容路径
+- **daemon 无 bundle**：Node 26 直接运行 TypeScript，依赖从 `node_modules` 解析；唯一可选的构建是 `npm run build:exe`
 
 ## 开发
 
@@ -184,7 +190,7 @@ npm test
 npm run typecheck
 ```
 
-daemon、HTTP MCP 和 install-skill 都直接运行 TypeScript，不需要构建。维护 rc.1 fallback 时才运行 `npm run build` / `npm run build:hosts`。可选单文件 exe：`npm run build:exe`（约 110 MB）。
+daemon、HTTP MCP 和 install-skill 都直接运行 TypeScript，不需要构建；依赖从 `node_modules` 解析。唯一的可选构建是单文件 exe：`npm run build:exe`（约 110 MB）。
 
 开发细节、依赖与发布检查见 [开发与发布](docs/development.md)。
 

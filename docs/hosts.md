@@ -1,6 +1,6 @@
 # 宿主集成
 
-skill-router 有两种接入方式：推荐的本地 HTTP MCP daemon，以及冻结的 rc.1 自包含插件包。daemon 由 Node.js 26 直接运行 `src/index.ts`，不需要构建；`hosts/*` 和 `dist/hosts/*` 保留为无法使用 HTTP MCP 或需要回滚时的 fallback。
+skill-router 有三种接入方式：推荐的本地 HTTP MCP daemon、thin 宿主插件（不打包），以及 rc.1 的自包含插件 fallback。daemon 由 Node.js 26 直接运行 `src/index.ts`，不需要构建。
 
 ## HTTP MCP daemon（推荐）
 
@@ -46,10 +46,12 @@ Agy headless / 非交互会话不会继承交互式 MCP 授权。需要给主 Ag
 ```jsonc
 {
   "mcp": {
-    "skill-router": {
-      "type": "remote",
-      "url": "http://127.0.0.1:47321/mcp",
-      "enabled": true
+    "servers": {
+      "skill-router": {
+        "type": "remote",
+        "url": "http://127.0.0.1:47321/mcp",
+        "enabled": true
+      }
     }
   }
 }
@@ -65,102 +67,63 @@ Invoke-RestMethod http://127.0.0.1:47321/health
 
 daemon 默认只绑定 `127.0.0.1`，Host/Origin 校验只允许 localhost 类来源；`/control/stop` 需要 `daemon.json` 中的 Bearer token。不要把端口暴露到局域网。
 
-## 冻结的 rc.1 插件包（fallback）
+## thin 插件（不打包）
 
-以下插件包与 daemon 是两条独立路径：daemon 不读取它们，也不需要 `npm run build` / `npm run build:hosts`。
+宿主的远程 HTTP MCP 不可用，或需要随插件分发 bootstrap skill / hook 时，用 thin 模板。仓库里的 `hosts/{codex,agy,opencode}` 只是占位模板：manifest、`skills/`、hooks 和 `plugin.js` 用 `{{SKILL_ROUTER_REPO}}` / `{{SKILL_ROUTER_CONFIG}}` / `{{SKILL_ROUTER_IMPORT}}` 占位符，不含 `bin/server.mjs` 或打包后的 plugin。
 
-skill-router 提供三端自包含插件包和一个本地 Codex marketplace。每个 `hosts/<name>` 目录和 `dist/hosts/<name>` 都带同一份配置、一个 `skill-router` bootstrap skill 和打包后的 server/plugin；OpenCode 版本在进程内直接嵌入 catalog，不启动 MCP 子进程。
-
-这些包都不会把中央技能库注册为宿主原生 skills root，构建过程也不会修改任何宿主配置。
-
-## 生成宿主包
+先确保 `~/.config/skill-router/config.jsonc` 存在（或准备 `-Config` 指定的文件），再渲染模板：
 
 ```powershell
-npm run build:hosts
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install-hosts.ps1
+# 或：npm run install:hosts
+# 可选：-Host codex|agy|opencode|all、-OutDir <path>、-Config <path>
 ```
 
-输出：
+默认输出到 `%LOCALAPPDATA%\skill-router\hosts`；脚本不修改任何宿主配置，会打印各宿主的确切接入位置。
 
-```text
-hosts/codex/                  plugin.json + mcp.json + hooks/ + bin/server.mjs + config.jsonc + skills/
-hosts/agy/                    plugin.json + mcp_config.json + hooks.json + bin/server.mjs + config.jsonc + skills/
-hosts/opencode/               package.json + plugin.js + config.jsonc + skills/
-dist/hosts/codex/             自包含副本
-dist/hosts/agy/               自包含副本
-dist/hosts/opencode/          自包含副本
-dist/hosts/codex-marketplace/ .agents/plugins/marketplace.json + plugins/skill-router/
-```
+- MCP 命令是 `node <repo>/src/index.ts mcp`，配置由 `SKILL_ROUTER_CONFIG` 指向 `~/.config/skill-router/config.jsonc`（或 `-Config` 指定的文件）。
+- 要求本机保留仓库 checkout、Node.js 26+ 和 `npm ci` 后的 `node_modules`；每个宿主启动独立的 stdio 进程，不是自包含分发。
+- 更新：`git pull` + `npm ci` 后重新运行 `install-hosts.ps1`，再按下面重新安装。
 
-构建会把 server/plugin 直接写进 `hosts/<name>`，再组装 `dist/hosts/<name>`。因此 `hosts/<name>` 可以直接作为宿主安装源；从 GitHub tag 安装 Agy 插件时也依赖这些已提交的构建产物。
-
-每个包内的 `config.jsonc` 默认是首次运行模板。宿主设置 `PLUGIN_DATA` 后，server 会把它复制到 `<PLUGIN_DATA>/config.jsonc`，之后使用该文件；`SKILL_ROUTER_CONFIG` 仍可覆盖。Agy 的 `mcp_config.json` 显式设置 `SKILL_ROUTER_CONFIG=${PLUGIN_ROOT}/config.jsonc`，因此 Agy 直接使用包内配置；要修改配置，编辑包内 `config.jsonc` 或在宿主中覆盖该环境变量。OpenCode 插件使用包内配置或 `SKILL_ROUTER_CONFIG`，不读取 `PLUGIN_DATA`。
-
-## Codex
+### Codex
 
 ```powershell
-codex plugin marketplace add C:\path\to\skill-router\dist\hosts\codex-marketplace
+codex plugin marketplace add $env:LOCALAPPDATA\skill-router\hosts\codex-marketplace
 codex plugin add skill-router@skill-router-local
 ```
 
-注意事项：
+也可以把渲染后的 `...\hosts\codex` 复制进 Codex 插件目录。`UserPromptSubmit` hook 需要在 `/hooks`（或 Settings → Hooks）里手工信任一次；未信任的 hook 只会被列出。
 
-- 安装后的插件从 Codex 缓存加载；重新构建后需要再次执行 `codex plugin add`。
-- `UserPromptSubmit` hook 需要在 `/hooks`（或 Settings → Hooks）里手工信任一次；未信任的 hook 只会被列出，不会执行。
-- 用 `/mcp` 验证插件提供的 server；`codex mcp list` 不会列出插件内的 server。
-- 只读沙箱模式本身已允许读取配置的两个目录，插件 MCP server 运行在沙箱之外。
-
-MCP server 名称为 `skill-router`，工具是 `search_skills` 和 `locate_skill`。
-
-## Agy
+### Agy
 
 ```powershell
-# 本地构建产物
-agy plugin validate --strict dist\hosts\agy
-agy plugin install dist\hosts\agy
-
-# 或从 GitHub 的插件子目录安装（仓库内 hosts/agy 已自包含；正式发版后把 main 换成 tag）
-agy plugin install https://github.com/DWin233/skill-router/tree/main/hosts/agy
+agy plugin validate --strict $env:LOCALAPPDATA\skill-router\hosts\agy
+agy plugin install $env:LOCALAPPDATA\skill-router\hosts\agy
 ```
 
-注意事项：
+或按脚本输出，把渲染后的 `mcp_config.json` 和 `hooks.json` 合并进宿主插件目录。`mcp_config.json` 把 server 暴露为 `router`，工具命名空间是 `skill-router_router`，两个工具都设为 eager。
 
-- `mcp_config.json` 把 server 暴露为 `router`，工具命名空间是 `skill-router_router`，两个工具都设为 eager。
-- `hosts/agy` 现在带 `bin/server.mjs`、`config.jsonc` 和 `skills/skill-router/SKILL.md`。从旧 tag 安装过的插件如果缺 `bin/`，重新安装到新 tag。
-- 需要在 `~/.gemini/config/config.json` 中为配置根目录和符号链接目标授予读权限。
-- 不要使用 `--add-dir`，也不要把中央库写进 `~/.gemini/config/skills.json`。
-- 重新构建后重新执行 `agy plugin install`。
+### OpenCode
 
-插件同时提供 `/skill-router` bootstrap skill 和 `PreInvocation` 首轮提示 hook；不再附带 always-on rules，触发由 skill description、eager tool descriptions、MCP instructions 和首轮 hint 负责。
-
-## OpenCode
-
-插件包名是 `skill-router`，默认导出 `{ id: "skill-router", setup }`。把插件目录加入 `plugins`：
+把渲染后的目录加入 `plugins`：
 
 ```jsonc
 {
-  "plugins": ["C:/path/to/skill-router/hosts/opencode"]
+  "plugins": ["C:/Users/<you>/AppData/Local/skill-router/hosts/opencode"]
 }
 ```
 
-`hosts/opencode` 和 `dist/hosts/opencode` 都可直接加载，两者都包含 `plugin.js`、`config.jsonc` 和 `skills/`。`opencode plugin add` 只接受 npm/Git 包，不接受本地目录；本地目录直接写进 `plugins`。也可以把整个目录放到 `.opencode/plugins/skill-router/`（项目）或 `~/.config/opencode/plugins/skill-router/`（全局），由 OpenCode 自动发现。
+`plugin.js` 只是 loader：`{{SKILL_ROUTER_IMPORT}}` 会渲染成仓库里 `src/hosts/opencode.ts` 的 file URL。插件在进程内直接消费 catalog，不启动 MCP 子进程。
 
-插件注册内容：
+## rc.1 fallback
 
-- 把 `search_skills` / `locate_skill` 注册为 direct 工具（`codemode: false`）
-- 嵌入一个 `skill-router` bootstrap skill
-- 在每轮 prompt 末尾追加最多 2 行提示（`hint.limit` 运行时上限为 2）
-- 设置 `SKILL_ROUTER_HINT=0` 可以关闭 prompt hook
+`v0.1.0-rc.1` tag（commit `76ff668`）包含自包含的 `hosts/{codex,agy,opencode}` 插件包（带 `bin/server.mjs` 和打包后的 plugin），供无法保留仓库 checkout 或回滚场景使用。`dist/*` 是构建产物，不在该 tag 中。安装步骤见该 tag 下的 `docs/hosts.md`：
 
-验证：
+<https://github.com/DWin233/skill-router/tree/v0.1.0-rc.1>
 
-```powershell
-opencode api GET /api/plugin
-opencode api GET /api/skill
-```
+## stdio MCP（可选）
 
-插件激活是异步的，首次启动可能需要几秒。先在 `/api/plugin` 看到 `skill-router` 且 `state.status` 为 `active`，再检查 `/api/skill` 是否出现 `skill-router`。预期只新增一个 skill 和两个工具，不会因中央库大小产生逐技能增长。配置改动会热重载；如果替换了本地插件文件，使用 `/reload` 或 `opencode service restart`。
-
-如果不用 OpenCode 插件，而是直接接 MCP server，可配置：
+宿主只支持本地 stdio MCP 时，可以直接启动 `node src/index.ts mcp`：
 
 ```jsonc
 {
@@ -168,7 +131,7 @@ opencode api GET /api/skill
     "servers": {
       "skill-router": {
         "type": "local",
-        "command": ["node", "C:/path/to/skill-router/dist/server.mjs", "mcp", "--config", "C:/path/to/config.jsonc"],
+        "command": ["node", "C:/path/to/skill-router/src/index.ts", "mcp", "--config", "C:/path/to/config.jsonc"],
         "protocol": "auto"
       }
     }
@@ -184,10 +147,10 @@ opencode api GET /api/skill
 
 ## Magpie
 
-宿主插件包验收通过后，库命令是：
+Magpie 的库命令是：
 
 ```powershell
-magpie library mcp add skill-router "node" "C:\path\to\skill-router\dist\server.mjs" "mcp" "--config" "C:\Users\<you>\.config\skill-router\config.jsonc" agents=codex,agy,opencode idle=300
+magpie library mcp add skill-router "node" "C:\path\to\skill-router\src\index.ts" "mcp" "--config" "C:\Users\<you>\.config\skill-router\config.jsonc" agents=codex,agy,opencode idle=300
 ```
 
 本仓库不会执行该命令，也不会修改 `~/.config/magpie/library.json`。
@@ -234,25 +197,19 @@ skill-router 是 path-only 路由器，不会在服务端执行或嵌套调用 s
 接入前运行：
 
 ```powershell
-node dist/server.mjs status --check-hosts --config C:\path\to\config.jsonc
+node src/index.ts status --check-hosts --config C:\path\to\config.jsonc
 ```
 
 输出 `ok` / `denied` / `missing`，不会修改任何宿主配置。
 
-## 重装与缓存
-
-- **Codex**：`codex plugin add skill-router@skill-router-local` 重新安装；hook 需要重新信任
-- **Agy**：`agy plugin install dist\hosts\agy` 或重新安装新 tag 的 `hosts/agy`；旧安装缺 `bin/` 时必须重装
-- **OpenCode**：重新构建 `hosts/opencode`；配置会热重载，本地插件文件替换后用 `/reload` 或 `opencode service restart`
-- **MCP 直连**：确认宿主配置指向最新的 `dist/server.mjs`
-
 ## 验证清单
 
 ```powershell
-npm run build:hosts
-node dist/server.mjs status --check-hosts --config C:\path\to\config.jsonc
+node src/index.ts daemon start --config C:\path\to\config.jsonc
+Invoke-RestMethod http://127.0.0.1:47321/health
+node src/index.ts status --check-hosts --config C:\path\to\config.jsonc
 ```
 
-- Codex：`/mcp` 看到 `skill-router`；调用 `search_skills` 返回路径
-- Agy：`agy plugin list` 看到 `skill-router`；调用 `skill-router_router` 工具返回路径
-- OpenCode：`/api/plugin` 看到 `skill-router` 为 `active`，`/api/skill` 出现 `skill-router`；`protocol` 三种模式可连接
+- Codex / Agy / OpenCode：按上面的 HTTP MCP 配置连接 `/mcp`；调用 `search_skills` 返回绝对路径
+- OpenCode：`protocol` 三种模式（`2026-07-28` / `auto` / `legacy`）都可连接
+- stdio MCP：`node src/index.ts mcp` 三种模式都报告 `connected`

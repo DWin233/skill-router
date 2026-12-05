@@ -9,7 +9,7 @@ Skill Router 是本地技能的**路径发现层**，不是内容代理：
 - 内容由宿主原生 read 工具读取；路由不执行技能，也不嵌套执行技能。
 - 200+ 底层技能不进入宿主原生技能列表，避免首轮 token 随技能数增长。
 
-当前提供两个只读 MCP 工具：`search_skills`、`locate_skill`。CLI 和宿主插件复用同一份 catalog 与工具契约。
+当前提供两个只读 MCP 工具：`search_skills`、`locate_skill`。CLI、stdio MCP 和 HTTP daemon 复用同一份 catalog 与工具契约。
 
 ## 非目标
 
@@ -28,11 +28,13 @@ src/toolset.ts  共享工具契约：工具名、描述、JSON Schema、输入�
 src/adapters/   MCP stdio server（官方 SDK v2）、CLI
 src/index.ts    入口：无参数 / mcp -> MCP，否则 CLI
 src/hosts/      OpenCode V2 进程内插件源码
-hosts/          Codex / Agy / OpenCode 自包含插件包与公共配置模板
-shared/skills/  bootstrap skill 源文件
-scripts/        build-hosts.ts
+hosts/          Codex / Agy / OpenCode thin 模板（占位符，由 install-hosts.ps1 渲染）
+shared/         config.template.jsonc 与 bootstrap skill 源文件
+scripts/        install-daemon.ps1、install-hosts.ps1
 tests/          node --test 测试与 fixture
 ```
+
+`hosts/*` 不保存打包后的 server 或 plugin：manifest、skills、hooks 和 `plugin.js` 只是占位模板，由 `scripts/install-hosts.ps1` 渲染到本机目录。MCP 指向 `node <repo>/src/index.ts mcp`。
 
 依赖方向：
 
@@ -58,14 +60,14 @@ src/core/*  <-  src/toolset.ts  <-  src/adapters/* / src/hosts/*
 | 1 | `skill-router` bootstrap skill，只常驻 name + description | 首轮只计 name + description；正文按需加载 |
 | 2 | 两个工具的 description + MCP `initialize.instructions` | 工具描述始终可见；instructions 由宿主决定是否注入 |
 | 3 | 宿主首轮 `hint` hook，命中时注入 1–2 行 | 命中时少量；可关闭 |
-| 4 | 宿主 always-on 规则 | 可选；本项目宿主包不依赖它 |
+| 4 | 宿主 always-on 规则 | 可选；本项目不依赖它 |
 
 约定：
 
 - bootstrap skill 的正文只在模型加载后进入上下文，内容包括 side files、空查询 overview 和 chaining 细节。
 - `search_skills` description 承担链式触发和 id 归一化：读取到的 `SKILL.md` 点名其他技能时，去掉 `namespace:`、前导 `/` 或 `@`，再用 `locate_skill` / `search_skills` 解析。
 - MCP `instructions` 只做指针 + 兜底：优先加载 `skill-router` skill，否则直接使用两个工具。
-- Agy 包不附带 always-on `rules/AGENTS.md`；触发由 skill description、eager tool descriptions、MCP instructions 和首轮 hint 负责。
+- 本项目不附带 always-on `rules/AGENTS.md`；触发由 skill description、eager tool descriptions、MCP instructions 和首轮 hint 负责。
 - “技能调用技能”是 Agent 逐级定位和读取，不是 router 在服务端自动执行。子代理需要 MCP 权限，或由父 Agent 传入下游路径。
 
 ## 安全不变量
