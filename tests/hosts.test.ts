@@ -249,6 +249,7 @@ test("agy package carries the native manifest, MCP config, hooks, and rules", { 
   assert.equal("cwd" in server, false);
   assert.equal(server.tools.search_skills.eager, true);
   assert.equal(server.tools.locate_skill.eager, true);
+  assert.equal(server.env.SKILL_ROUTER_CONFIG, "${PLUGIN_ROOT}/config.jsonc");
 
   const hooks = readJson(path.join(dir, "hooks.json"));
   const handlers = hooks["router-hint"].PreInvocation;

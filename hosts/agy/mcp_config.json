@@ -6,6 +6,9 @@
       "tools": {
         "search_skills": { "eager": true },
         "locate_skill": { "eager": true }
+      },
+      "env": {
+        "SKILL_ROUTER_CONFIG": "${PLUGIN_ROOT}/config.jsonc"
       }
     }
   }

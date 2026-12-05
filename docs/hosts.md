@@ -24,7 +24,7 @@ dist/hosts/codex-marketplace/ .agents/plugins/marketplace.json + plugins/skill-r
 
 构建会把 server/plugin 直接写进 `hosts/<name>`，再组装 `dist/hosts/<name>`。因此 `hosts/<name>` 可以直接作为宿主安装源；从 GitHub tag 安装 Agy 插件时也依赖这些已提交的构建产物。
 
-每个包内的 `config.jsonc` 只是首次运行模板。宿主设置 `PLUGIN_DATA` 后，server 会把它复制到 `<PLUGIN_DATA>/config.jsonc`，之后使用该文件；`SKILL_ROUTER_CONFIG` 仍可覆盖。OpenCode 插件使用包内配置或 `SKILL_ROUTER_CONFIG`，不读取 `PLUGIN_DATA`。
+每个包内的 `config.jsonc` 默认是首次运行模板。宿主设置 `PLUGIN_DATA` 后，server 会把它复制到 `<PLUGIN_DATA>/config.jsonc`，之后使用该文件；`SKILL_ROUTER_CONFIG` 仍可覆盖。Agy 的 `mcp_config.json` 显式设置 `SKILL_ROUTER_CONFIG=${PLUGIN_ROOT}/config.jsonc`，因此 Agy 直接使用包内配置；要修改配置，编辑包内 `config.jsonc` 或在宿主中覆盖该环境变量。OpenCode 插件使用包内配置或 `SKILL_ROUTER_CONFIG`，不读取 `PLUGIN_DATA`。
 
 ## Codex
 
