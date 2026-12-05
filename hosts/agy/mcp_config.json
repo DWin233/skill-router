@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "router": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/bin/server.mjs", "--config", "${PLUGIN_ROOT}/config.jsonc", "mcp"],
+      "tools": {
+        "search_skills": { "eager": true },
+        "locate_skill": { "eager": true }
+      }
+    }
+  }
+}

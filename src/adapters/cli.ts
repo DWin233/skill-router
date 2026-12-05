@@ -12,6 +12,33 @@ const MAX_HINT_CHARS = 8_000;
 /** PLAN §8: only these hosts have a documented stdin hook protocol. */
 const STDIN_HOOKS = ["codex", "agy"] as const;
 
+/**
+ * True when argv is a `hint --stdin-hook <codex|agy>` invocation. Hook failures
+ * must fail open: Codex treats exit code 2 with stderr as a prompt-blocking
+ * error. The subcommand check keeps `search --stdin-hook ...` from silently
+ * swallowing genuine argument errors.
+ */
+export function isHookInvocation(argv: string[]): boolean {
+  const flagValues = new Set(["--config", "-k", "--limit", "--root"]);
+  const positional: string[] = [];
+  let stdinHook: string | undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === "--stdin-hook") {
+      stdinHook = argv[i + 1];
+      i++; // skip the flag's value
+      continue;
+    }
+    if (flagValues.has(arg)) {
+      i++; // skip the flag's value
+      continue;
+    }
+    if (!arg.startsWith("-")) positional.push(arg);
+  }
+  if (positional[0] !== "hint") return false;
+  return stdinHook !== undefined && (STDIN_HOOKS as readonly string[]).includes(stdinHook);
+}
+
 function out(value: string): void {
   process.stdout.write(value.endsWith("\n") ? value : `${value}\n`);
 }
@@ -52,12 +79,17 @@ function charLength(value: string): number {
   return [...value].length;
 }
 
-function readStdin(): Promise<string> {
+const MAX_HOOK_STDIN_CHARS = 64 * 1024;
+
+/** Bounded read: a pasted prompt must not grow memory without limit. */
+function readStdin(maxChars = MAX_HOOK_STDIN_CHARS): Promise<string> {
   return new Promise((resolve, reject) => {
     let data = "";
     process.stdin.setEncoding("utf8");
     process.stdin.on("data", (chunk) => {
+      if (data.length >= maxChars) return;
       data += chunk;
+      if (data.length > maxChars) data = data.slice(0, maxChars);
     });
     process.stdin.on("end", () => resolve(data));
     process.stdin.on("error", reject);
@@ -84,6 +116,30 @@ function hintLine(hits: Awaited<ReturnType<Catalog["hint"]>>): string {
   return hits
     .map((h) => `[skill-router] ${h.id} may apply — ${h.summary} — ${h.path}`)
     .join("\n");
+}
+
+/**
+ * Host hook contracts verified against Codex 0.169.0 and Agy 1.5.24 (2026-12):
+ * - Codex `UserPromptSubmit` accepts `hookSpecificOutput.additionalContext`.
+ *   A bare line starting with `[` is read as JSON, fails to parse, and the hook
+ *   is treated as failed, so the Codex path must always emit an object.
+ * - Agy `PreInvocation` expects `injectSteps[].systemMessage.systemMessage`;
+ *   `invocationNum` is 0-based, so the first user turn carries 0.
+ */
+function hookPayload(host: "codex" | "agy", hits: Awaited<ReturnType<Catalog["hint"]>>): string | null {
+  const line = hintLine(hits);
+  if (host === "agy") {
+    return JSON.stringify({
+      injectSteps: line ? [{ systemMessage: { systemMessage: line } }] : [],
+    });
+  }
+  if (!line) return null;
+  return JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: "UserPromptSubmit",
+      additionalContext: line,
+    },
+  });
 }
 
 /** PLAN §8: hint JSON carries exactly id/summary/path/score/coverage. */
@@ -311,7 +367,12 @@ export async function runCli(argv: string[], catalog: Catalog, config: Config): 
       text = parsed.text;
       invocationNum = parsed.invocationNum;
     }
-    if (stdinHook === "agy" && invocationNum !== 1) {
+    if (stdinHook === "agy" && invocationNum !== 0) {
+      json({ injectSteps: [] });
+      return 0;
+    }
+    // Agy must always receive valid JSON, even for an over-limit prompt.
+    if (stdinHook === "agy" && charLength(text) > MAX_HINT_CHARS) {
       json({ injectSteps: [] });
       return 0;
     }
@@ -319,9 +380,9 @@ export async function runCli(argv: string[], catalog: Catalog, config: Config): 
       throw new Error(`hint text exceeds ${MAX_HINT_CHARS} characters`);
     }
     const hits = await catalog.hint(text);
-    if (stdinHook === "agy") {
-      const line = hintLine(hits);
-      json({ injectSteps: line ? [{ type: "text", text: line }] : [] });
+    if (stdinHook !== undefined) {
+      const payload = hookPayload(stdinHook as "codex" | "agy", hits);
+      if (payload !== null) out(payload);
       return 0;
     }
     if (wantJson) json(hintJson(hits));
@@ -351,10 +412,24 @@ export async function runCli(argv: string[], catalog: Catalog, config: Config): 
   throw new Error(`unknown command: ${command}`);
 }
 
-export async function runCliSafe(argv: string[], catalog: Catalog, config: Config): Promise<number> {
+export interface RunCliOptions {
+  /** Host hooks must never fail the caller's turn; suppress diagnostics and exit 0. */
+  failOpen?: boolean;
+}
+
+export async function runCliSafe(
+  argv: string[],
+  catalog: Catalog,
+  config: Config,
+  options: RunCliOptions = {},
+): Promise<number> {
   try {
     return await runCli(argv, catalog, config);
   } catch (error) {
+    if (options.failOpen) {
+      process.exitCode = 0;
+      return 0;
+    }
     if (error instanceof CatalogError) {
       process.stderr.write(`${error.code}: ${error.message}\n`);
       return 2;

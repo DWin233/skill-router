@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isHookInvocation } from "../src/adapters/cli.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const FIXTURE = path.join(ROOT, "tests", "fixtures", "cli-server.ts");
@@ -79,11 +80,11 @@ test("status --check-hosts reports central ok", async () => {
   assert.equal(payload[0].status, "ok");
 });
 
-test("agy stdin hook returns injectSteps", async () => {
-  const result = await run(["hint", "--stdin-hook", "agy", "--json"], '{"lastUserInput":"demo query","invocationNum":1}');
+test("agy stdin hook returns a first-turn systemMessage", async () => {
+  const result = await run(["hint", "--stdin-hook", "agy", "--json"], '{"lastUserInput":"demo query","invocationNum":0}');
   assert.equal(result.code, 0);
   const payload = JSON.parse(result.stdout);
-  assert.equal(payload.injectSteps[0].type, "text");
+  assert.match(payload.injectSteps[0].systemMessage.systemMessage, /\[skill-router\] demo may apply/);
 });
 
 test("hint --json returns hits with coverage", async () => {
@@ -96,34 +97,51 @@ test("hint --json returns hits with coverage", async () => {
   assert.deepEqual(Object.keys(payload.hits[0]).sort(), ["coverage", "id", "path", "score", "summary"]);
 });
 
-test("agy stdin hook returns injectSteps with and without --json", async () => {
+test("agy stdin hook always emits JSON with or without --json", async () => {
   const withJson = await run(
     ["hint", "--stdin-hook", "agy", "--json"],
-    '{"lastUserInput":"demo query","invocationNum":1}',
+    '{"lastUserInput":"demo query","invocationNum":0}',
   );
   assert.equal(withJson.code, 0);
   const payload = JSON.parse(withJson.stdout);
-  assert.equal(payload.injectSteps[0].type, "text");
+  assert.match(payload.injectSteps[0].systemMessage.systemMessage, /\[skill-router\]/);
 
-  const withoutJson = await run(["hint", "--stdin-hook", "agy"], '{"lastUserInput":"demo query","invocationNum":1}');
+  const withoutJson = await run(["hint", "--stdin-hook", "agy"], '{"lastUserInput":"demo query","invocationNum":0}');
   assert.equal(withoutJson.code, 0);
-  assert.equal(JSON.parse(withoutJson.stdout).injectSteps[0].type, "text");
+  assert.match(
+    JSON.parse(withoutJson.stdout).injectSteps[0].systemMessage.systemMessage,
+    /\[skill-router\]/,
+  );
 });
 
-test("agy stdin hook emits empty injectSteps for invocationNum !== 1", async () => {
+test("agy stdin hook emits empty injectSteps after the first invocation", async () => {
   const result = await run(
     ["hint", "--stdin-hook", "agy", "--json"],
-    '{"lastUserInput":"demo query","invocationNum":2}',
+    '{"lastUserInput":"demo query","invocationNum":1}',
   );
   assert.equal(result.code, 0);
   const payload = JSON.parse(result.stdout);
   assert.deepEqual(payload.injectSteps, []);
 });
 
-test("codex stdin hook reads the prompt field", async () => {
+test("agy stdin hook emits empty injectSteps when nothing matches", async () => {
+  const result = await run(["hint", "--stdin-hook", "agy"], '{"lastUserInput":"no-hit","invocationNum":0}');
+  assert.equal(result.code, 0);
+  assert.deepEqual(JSON.parse(result.stdout).injectSteps, []);
+});
+
+test("codex stdin hook emits hookSpecificOutput JSON", async () => {
   const result = await run(["hint", "--stdin-hook", "codex"], '{"prompt":"demo query"}');
   assert.equal(result.code, 0);
-  assert.match(result.stdout, /\[skill-router\] demo may apply/);
+  const payload = JSON.parse(result.stdout);
+  assert.equal(payload.hookSpecificOutput.hookEventName, "UserPromptSubmit");
+  assert.match(payload.hookSpecificOutput.additionalContext, /\[skill-router\] demo may apply/);
+});
+
+test("codex stdin hook emits nothing on a miss", async () => {
+  const result = await run(["hint", "--stdin-hook", "codex"], '{"prompt":"no-hit"}');
+  assert.equal(result.code, 0);
+  assert.equal(result.stdout, "");
 });
 
 test("status --json remains unaffected", async () => {
@@ -173,6 +191,17 @@ test("locate without an id exits 1 with stderr", async () => {
   assert.equal(result.code, 1);
   assert.equal(result.stdout, "");
   assert.match(result.stderr, /requires an id/);
+});
+
+test("only hint --stdin-hook is treated as a fail-open host hook", () => {
+  assert.equal(isHookInvocation(["hint", "--stdin-hook", "codex"]), true);
+  assert.equal(isHookInvocation(["--config", "x.jsonc", "hint", "--stdin-hook", "agy"]), true);
+  assert.equal(isHookInvocation(["hint", "--stdin-hook", "bogus"]), false);
+  assert.equal(isHookInvocation(["search", "--stdin-hook", "codex"]), false);
+  assert.equal(isHookInvocation(["status", "--stdin-hook", "agy"]), false);
+  assert.equal(isHookInvocation(["hint"]), false);
+  assert.equal(isHookInvocation(["hint", "--config", "--stdin-hook", "codex"]), false);
+  assert.equal(isHookInvocation(["--stdin-hook", "codex", "hint"]), true);
 });
 
 test("hint without text or --stdin-hook exits 1 with stderr", async () => {

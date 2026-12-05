@@ -1,0 +1,22 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "skill-router",
+  "version": "0.1.0",
+  "description": "Path-only local skill router: two read-only MCP tools plus one bootstrap skill.",
+  "author": { "name": "WJY" },
+  "license": "MIT",
+  "keywords": ["skills", "skill-routing", "mcp", "matlab", "zotero"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Skill Router",
+        "shortDescription": "Route tasks to local skill catalogs",
+        "longDescription": "Search 200+ local domain skills by path and read the matching SKILL.md with the native read tool. Returns locations only, never file contents.",
+        "developerName": "WJY",
+        "category": "Productivity",
+        "capabilities": ["Read"]
+      },
+      "hooks": "./hooks/hooks.json"
+    }
+  }
+}
