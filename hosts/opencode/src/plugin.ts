@@ -17,12 +17,12 @@ const HINT_PREFIX = "[skill-router]";
 function configPath(): string {
   return (
     process.env.SKILL_ROUTER_CONFIG?.trim() ||
-    fileURLToPath(new URL("../config.jsonc", import.meta.url))
+    fileURLToPath(new URL("./config.jsonc", import.meta.url))
   );
 }
 
 function loadSkillText(): string {
-  return readFileSync(fileURLToPath(new URL("../skills/skill-router/SKILL.md", import.meta.url)), "utf8");
+  return readFileSync(fileURLToPath(new URL("./skills/skill-router/SKILL.md", import.meta.url)), "utf8");
 }
 
 /** Read the skill description from its frontmatter so it cannot drift. */

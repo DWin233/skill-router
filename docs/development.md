@@ -20,7 +20,7 @@ npm run build
 | `npm test` | `node --test` 全量测试 |
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run build` | Bun 打包 `dist/server.mjs` |
-| `npm run build:hosts` | 生成 `dist/hosts/{codex,agy,opencode,codex-marketplace}` |
+| `npm run build:hosts` | 刷新自包含 `hosts/{codex,agy,opencode}` 并组装 `dist/hosts/*` |
 | `npm run build:exe` | 可选单文件 exe（约 110 MB） |
 | `npm run verify` | 测试 + 类型检查 |
 
@@ -32,7 +32,7 @@ npm run build
 src/core/       config、frontmatter、scanner、security、text/rank、catalog、hint
 src/adapters/   MCP stdio server（官方 SDK v2）、CLI
 src/index.ts    入口（无参数/mcp -> MCP，否则 CLI）
-hosts/          Codex/Agy/OpenCode 清单与 OpenCode 插件源码
+hosts/          Codex/Agy/OpenCode 自包含插件包（OpenCode 源码在 hosts/opencode/src）
 scripts/        build-hosts.ts
 shared/skills/  bootstrap skill 源文件
 tests/          node --test 测试与 fixture
@@ -57,10 +57,10 @@ docs/           使用、配置、宿主、协议、开发文档
 
 ### Hosts
 
-- `hosts/codex`：Codex plugin + MCP manifest + hooks
-- `hosts/agy`：Agy plugin + `mcp_config.json` + hooks/rules
-- `hosts/opencode`：进程内插件，直接注册两个工具和 bootstrap skill
-- `hosts/codex-marketplace`：本地 marketplace 包装
+- `hosts/codex`：自包含 Codex plugin（manifest、hooks、`bin/server.mjs`、config、skill）
+- `hosts/agy`：自包含 Agy plugin（`mcp_config.json`、hooks/rules、`bin/server.mjs`、config、skill）
+- `hosts/opencode`：自包含进程内插件（`plugin.js`、config、skill），直接注册两个工具和 bootstrap skill
+- `hosts/codex-marketplace`：构建时从 `dist/hosts/codex` 生成的本地 marketplace 包装
 
 ### 设计约束
 
@@ -117,12 +117,12 @@ codex plugin add skill-router@skill-router-local
 # 在 Codex 中 /mcp 查看 skill-router，然后调用 search_skills
 
 # Agy
-agy plugin validate --strict dist\hosts\agy
-agy plugin install dist\hosts\agy
+agy plugin validate --strict hosts\agy
+agy plugin install hosts\agy
 # 调用 skill-router_router 下的 search_skills
 
 # OpenCode
-# plugins 加入 dist/hosts/opencode
+# plugins 加入 hosts/opencode（或 dist/hosts/opencode）
 opencode api GET /api/plugin
 opencode api GET /api/skill
 ```

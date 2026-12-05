@@ -264,11 +264,12 @@ test("agy package carries the native manifest, MCP config, hooks, and rules", { 
 test("opencode package exports a bundled plugin with no external imports", { skip: buildSkip }, () => {
   const dir = path.join(HOSTS, "opencode");
   const pkg = readJson(path.join(dir, "package.json"));
+  assert.equal(pkg.name, "skill-router");
   assert.equal(pkg.type, "module");
   assert.equal(pkg.version, readJson(path.join(ROOT, "package.json")).version);
-  assert.equal(pkg.exports["."].import, "./dist/plugin.js");
+  assert.equal(pkg.exports["."], "./plugin.js");
 
-  const plugin = fs.readFileSync(path.join(dir, "dist", "plugin.js"), "utf8");
+  const plugin = fs.readFileSync(path.join(dir, "plugin.js"), "utf8");
   assert.ok(plugin.length > 0);
   assert.equal(/from\s+["']@opencode/.test(plugin), false);
   assert.equal(/from\s+["']effect["']/.test(plugin), false);
@@ -285,6 +286,17 @@ test("each package ships only the bootstrap skill, never a native root", { skip:
     assert.match(config, /"~\/\.skills-manager\/skills"/);
     assert.equal(config.includes(root.replaceAll("\\", "/")), false);
   }
+});
+
+test("source host directories are self-contained for direct install", { skip: buildSkip }, () => {
+  for (const host of ["codex", "agy", "opencode"]) {
+    const root = path.join(ROOT, "hosts", host);
+    assert.deepEqual(listDir(path.join(root, "skills")), ["skill-router"], `${host} source skills root`);
+    assert.ok(fs.existsSync(path.join(root, "config.jsonc")), `${host} source config`);
+  }
+  assert.ok(fs.existsSync(path.join(ROOT, "hosts", "codex", "bin", "server.mjs")));
+  assert.ok(fs.existsSync(path.join(ROOT, "hosts", "agy", "bin", "server.mjs")));
+  assert.ok(fs.existsSync(path.join(ROOT, "hosts", "opencode", "plugin.js")));
 });
 
 test("packaged codex server lists exactly the two read-only tools", { skip: buildSkip }, async () => {
@@ -483,22 +495,24 @@ test("both hook manifests work from the package root with relative paths", { ski
   }
 });
 
-test("agy validate --strict accepts the built package", { skip: buildSkip }, (t) => {
+test("agy validate --strict accepts the source and built packages", { skip: buildSkip }, (t) => {
   if (!agyAvailable) {
     t.skip("agy CLI is not available");
     return;
   }
-  const run = spawnSync(
-    "agy",
-    ["plugin", "validate", "--strict", "--json", path.join(HOSTS, "agy")],
-    { cwd: ROOT, encoding: "utf8", timeout: 120_000 },
-  );
-  assert.equal(run.status, 0, `${run.stdout ?? ""}\n${run.stderr ?? ""}`);
-  const report = JSON.parse(run.stdout);
-  assert.deepEqual(report.findings, []);
-  assert.equal(report.components.skills, 1);
-  assert.equal(report.components.hooks, 1);
-  assert.equal(report.components.mcpServers, 1);
+  for (const dir of [path.join(ROOT, "hosts", "agy"), path.join(HOSTS, "agy")]) {
+    const run = spawnSync("agy", ["plugin", "validate", "--strict", "--json", dir], {
+      cwd: ROOT,
+      encoding: "utf8",
+      timeout: 120_000,
+    });
+    assert.equal(run.status, 0, `${dir}\n${run.stdout ?? ""}\n${run.stderr ?? ""}`);
+    const report = JSON.parse(run.stdout);
+    assert.deepEqual(report.findings, [], dir);
+    assert.equal(report.components.skills, 1, dir);
+    assert.equal(report.components.hooks, 1, dir);
+    assert.equal(report.components.mcpServers, 1, dir);
+  }
 });
 
 test("opencode plugin registers 2 tools, 1 skill, and a working prompt hint", { skip: buildSkip }, async () => {
@@ -506,7 +520,7 @@ test("opencode plugin registers 2 tools, 1 skill, and a working prompt hint", { 
   const previousHint = process.env.SKILL_ROUTER_HINT;
   process.env.SKILL_ROUTER_CONFIG = configPath;
   try {
-    const pluginUrl = `${pathToFileURL(path.join(HOSTS, "opencode", "dist", "plugin.js")).href}?v=${randomUUID()}`;
+    const pluginUrl = `${pathToFileURL(path.join(ROOT, "hosts", "opencode", "plugin.js")).href}?v=${randomUUID()}`;
     const mod = (await import(pluginUrl)) as {
       default: { id: string; setup: (ctx: unknown) => Promise<void> };
     };

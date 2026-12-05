@@ -714,7 +714,7 @@ Measure-Command { node dist\server.mjs status --json | Out-Null }
 ### 13.2 包布局
 
 ```text
-dist/hosts/codex/
+hosts/codex/                     # 自包含安装源
 ├─ plugin.json          # $schema agent-plugins 1.0.0 + extensions.com.openai
 ├─ mcp.json             # type:"stdio", command:"node", args:["${PLUGIN_ROOT}/bin/server.mjs","mcp"]
 ├─ hooks/hooks.json     # UserPromptSubmit（command 内展开 ${PLUGIN_ROOT}，不传 --config）
@@ -722,7 +722,7 @@ dist/hosts/codex/
 ├─ bin/server.mjs
 └─ skills/skill-router/SKILL.md
 
-dist/hosts/agy/
+hosts/agy/                       # 自包含安装源，可直接从 GitHub tag 安装
 ├─ plugin.json          # $schema antigravity.google v1（strict 需 logo）
 ├─ mcp_config.json      # command:"node"，只写 args；tools eager；不写 cwd
 ├─ hooks.json           # PreInvocation（cwd=plugin root，用相对 bin/server.mjs，不传 --config）
@@ -731,13 +731,14 @@ dist/hosts/agy/
 ├─ skills/skill-router/SKILL.md
 └─ rules/AGENTS.md
 
-dist/hosts/opencode/
-├─ package.json         # exports["."] -> ./dist/plugin.js
-├─ dist/plugin.js       # 默认导出 {id, setup}，内嵌 core + skill
+hosts/opencode/                  # 自包含安装源
+├─ package.json         # name:"skill-router"，exports["."] -> ./plugin.js
+├─ plugin.js            # 默认导出 {id, setup}，内嵌 core + skill
 ├─ config.jsonc
 └─ skills/skill-router/SKILL.md
 
-dist/hosts/codex-marketplace/   # .agents/plugins/marketplace.json + plugins/skill-router/
+dist/hosts/{codex,agy,opencode}/ # 上述目录的组装副本
+dist/hosts/codex-marketplace/    # .agents/plugins/marketplace.json + plugins/skill-router/
 ```
 
 ### 13.3 读权限（不要注册为原生 skills root）

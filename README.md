@@ -85,12 +85,12 @@ node dist/server.mjs --config C:\Users\<you>\.config\skill-router\config.jsonc
 ### 4. 接入宿主
 
 ```powershell
-npm run build:hosts    # dist/hosts/{codex,agy,opencode} + codex-marketplace
+npm run build:hosts    # 刷新 hosts/{codex,agy,opencode} 并组装 dist/hosts/*
 ```
 
 - Codex：安装本地 marketplace 和插件，首次手工信任 hook
-- Agy：`agy plugin validate --strict` 后 `agy plugin install`
-- OpenCode：把插件目录加入 `plugins`，使用 direct 工具和 bootstrap skill
+- Agy：`agy plugin validate --strict` 后 `agy plugin install`；`hosts/agy` 可直接从 GitHub tag 安装
+- OpenCode：把 `hosts/opencode` 目录加入 `plugins`；插件包名和 id 都是 `skill-router`
 
 完整安装命令、权限、验证方式和重装注意事项见 [宿主集成](docs/hosts.md)。
 

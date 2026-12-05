@@ -3,9 +3,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Builds the three host packages into dist/hosts/. Source templates live in
-// hosts/; every package is self-contained (server bundle, config, bootstrap
-// skill) and none of them registers the central library as a native skill root.
+// Builds the three host packages. Each hosts/<name> directory is a
+// self-contained distributable: it carries its server/plugin bundle, config,
+// and bootstrap skill, so a host can install it directly from a source tag.
+// dist/hosts/ is the assembled copy used by release zips and the local Codex
+// marketplace.
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const HOSTS = path.join(ROOT, "hosts");
@@ -58,69 +60,66 @@ function addSharedSkillAndConfig(hostDir: string): void {
   copy(CONFIG, path.join(hostDir, "config.jsonc"));
 }
 
-/** Keep host manifests on the root package version instead of a second source. */
+/** Keep host manifests on the root package version without reformatting them. */
 function syncVersion(file: string): void {
-  const manifest = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>;
-  manifest.version = VERSION;
-  writeJson(file, manifest);
+  const source = fs.readFileSync(file, "utf8");
+  const next = source.replace(/("version"\s*:\s*")[^"]*(")/, `$1${VERSION}$2`);
+  if (next !== source) fs.writeFileSync(file, next, "utf8");
 }
 
+// Build the self-contained source packages first. Agy installs from a GitHub
+// source tag, so its bin/ must exist in the repository, not only in dist/.
+const codexDir = path.join(HOSTS, "codex");
+const agyDir = path.join(HOSTS, "agy");
+const opencodeDir = path.join(HOSTS, "opencode");
+
+bundleServer(path.join(codexDir, "bin", "server.mjs"));
+copy(path.join(codexDir, "bin", "server.mjs"), path.join(agyDir, "bin", "server.mjs"));
+addSharedSkillAndConfig(codexDir);
+addSharedSkillAndConfig(agyDir);
+syncVersion(path.join(codexDir, "plugin.json"));
+syncVersion(path.join(agyDir, "plugin.json"));
+
+run([
+  "build",
+  "hosts/opencode/src/plugin.ts",
+  "--target=node",
+  "--format=esm",
+  "--outfile",
+  path.join(opencodeDir, "plugin.js"),
+]);
+addSharedSkillAndConfig(opencodeDir);
+syncVersion(path.join(opencodeDir, "package.json"));
+
+// Assembled copies for release zips, local Codex marketplace installation, and
+// users who prefer to point a host at dist/.
 reset(DIST);
+copyDir(codexDir, path.join(DIST, "codex"));
+copyDir(agyDir, path.join(DIST, "agy"));
 
-// Codex: portable root plugin.json + mcp.json + hooks/hooks.json.
-{
-  const dir = path.join(DIST, "codex");
-  copyDir(path.join(HOSTS, "codex"), dir);
-  bundleServer(path.join(dir, "bin", "server.mjs"));
-  addSharedSkillAndConfig(dir);
-  syncVersion(path.join(dir, "plugin.json"));
-}
-
-// Agy: native plugin.json + mcp_config.json + hooks.json + rules/. The server
-// bundle is byte-identical, so copy the one built for Codex.
-{
-  const dir = path.join(DIST, "agy");
-  copyDir(path.join(HOSTS, "agy"), dir);
-  copy(path.join(DIST, "codex", "bin", "server.mjs"), path.join(dir, "bin", "server.mjs"));
-  addSharedSkillAndConfig(dir);
-  syncVersion(path.join(dir, "plugin.json"));
-}
-
-// OpenCode: server plugin bundled from hosts/opencode/src/plugin.ts.
-{
-  const dir = path.join(DIST, "opencode");
-  fs.mkdirSync(dir, { recursive: true });
-  copy(path.join(HOSTS, "opencode", "package.json"), path.join(dir, "package.json"));
-  syncVersion(path.join(dir, "package.json"));
-  run([
-    "build",
-    "hosts/opencode/src/plugin.ts",
-    "--target=node",
-    "--format=esm",
-    "--outfile",
-    path.join(dir, "dist", "plugin.js"),
-  ]);
-  addSharedSkillAndConfig(dir);
-}
+const opencodeDist = path.join(DIST, "opencode");
+fs.mkdirSync(opencodeDist, { recursive: true });
+copy(path.join(opencodeDir, "package.json"), path.join(opencodeDist, "package.json"));
+copy(path.join(opencodeDir, "plugin.js"), path.join(opencodeDist, "plugin.js"));
+copy(path.join(opencodeDir, "config.jsonc"), path.join(opencodeDist, "config.jsonc"));
+copyDir(path.join(opencodeDir, "skills"), path.join(opencodeDist, "skills"));
 
 // Codex marketplace: a real copy keeps every package path inside the
 // marketplace root, which `codex plugin marketplace add` requires.
-{
-  const marketplace = path.join(DIST, "codex-marketplace");
-  copyDir(path.join(DIST, "codex"), path.join(marketplace, "plugins", "skill-router"));
-  writeJson(path.join(marketplace, ".agents", "plugins", "marketplace.json"), {
-    name: "skill-router-local",
-    interface: { displayName: "Skill Router Local" },
-    plugins: [
-      {
-        name: "skill-router",
-        source: { source: "local", path: "./plugins/skill-router" },
-        policy: { installation: "AVAILABLE", authentication: "ON_INSTALL" },
-        category: "Productivity",
-      },
-    ],
-  });
-}
+const marketplace = path.join(DIST, "codex-marketplace");
+copyDir(path.join(DIST, "codex"), path.join(marketplace, "plugins", "skill-router"));
+writeJson(path.join(marketplace, ".agents", "plugins", "marketplace.json"), {
+  name: "skill-router-local",
+  interface: { displayName: "Skill Router Local" },
+  plugins: [
+    {
+      name: "skill-router",
+      source: { source: "local", path: "./plugins/skill-router" },
+      policy: { installation: "AVAILABLE", authentication: "ON_INSTALL" },
+      category: "Productivity",
+    },
+  ],
+});
 
 const summary = [
   `skill-router ${VERSION} host packages:`,
