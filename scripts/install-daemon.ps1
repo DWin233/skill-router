@@ -51,14 +51,23 @@ $settings = New-ScheduledTaskSettingsSet `
     -RestartCount 3 `
     -RestartInterval (New-TimeSpan -Minutes 1)
 
-Register-ScheduledTask `
-    -TaskName $taskName `
-    -Action $action `
-    -Trigger $trigger `
-    -Settings $settings `
-    -Description 'skill-router local HTTP MCP daemon' `
-    -RunLevel Limited `
-    -Force | Out-Null
+try {
+    Register-ScheduledTask `
+        -TaskName $taskName `
+        -Action $action `
+        -Trigger $trigger `
+        -Settings $settings `
+        -Description 'skill-router local HTTP MCP daemon' `
+        -RunLevel Limited `
+        -Force `
+        -ErrorAction Stop | Out-Null
+} catch {
+    throw "Failed to register scheduled task '$taskName': $($_.Exception.Message). Creating an ONLOGON task requires an elevated (Administrator) PowerShell on this machine; re-run this script from one."
+}
+
+if (-not (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
+    throw "Register-ScheduledTask reported no error, but task '$taskName' is missing."
+}
 
 Write-Host "Registered scheduled task: $taskName"
 Write-Host "Remove with: Unregister-ScheduledTask -TaskName '$taskName' -Confirm:`$false"
