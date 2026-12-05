@@ -17,6 +17,8 @@ export interface ToolAnnotations {
 }
 
 export interface ToolInputSchema {
+  /** Keep the type structurally compatible with raw JSON Schema consumers. */
+  [key: string]: unknown;
   type: "object";
   properties: Record<string, { type: "string" | "integer"; minimum?: number; maximum?: number }>;
   required: string[];
