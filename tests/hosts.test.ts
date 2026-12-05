@@ -6,6 +6,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { Catalog } from "../src/core/catalog.ts";
+import { loadConfig } from "../src/core/config.ts";
+import {
+  HINT_PREFIX,
+  LOCATE_INPUT_SCHEMA,
+  LOCATE_TOOL,
+  SEARCH_INPUT_SCHEMA,
+  SEARCH_TOOL,
+  formatHintLine,
+} from "../src/toolset.ts";
 
 // Acceptance tests for the Phase 3 host packages in dist/hosts/. They check the
 // manifest shapes verified against Codex 0.169.0, Agy 1.5.24, and OpenCode V2,
@@ -535,6 +545,8 @@ test("opencode plugin registers 2 tools, 1 skill, and a working prompt hint", { 
 
     const tools: Array<{
       name: string;
+      description: string;
+      input: unknown;
       options: { codemode: boolean };
       execute: (input: unknown) => Promise<{ content: string }>;
     }> = [];
@@ -564,25 +576,49 @@ test("opencode plugin registers 2 tools, 1 skill, and a working prompt hint", { 
 
     assert.deepEqual(tools.map((tool) => tool.name).sort(), ["locate_skill", "search_skills"]);
     assert.ok(tools.every((tool) => tool.options.codemode === false));
+    const search = tools.find((tool) => tool.name === "search_skills")!;
+    const locate = tools.find((tool) => tool.name === "locate_skill")!;
+    assert.deepEqual(search.input, SEARCH_INPUT_SCHEMA);
+    assert.equal(search.description, SEARCH_TOOL.description);
+    assert.deepEqual(locate.input, LOCATE_INPUT_SCHEMA);
+    assert.equal(locate.description, LOCATE_TOOL.description);
     assert.equal(skill?.id, "skill-router");
     assert.match(String(skill?.content), /^---\r?\nname: skill-router\r?\n/);
     assert.equal(skill?.path, "skill://skill-router/SKILL.md");
     assert.match(String(skill?.description), /^Discover and route to 200\+ local domain skills/);
 
-    const search = tools.find((tool) => tool.name === "search_skills")!;
     const result = JSON.parse((await search.execute({ query: "alpha widget" })).content);
     assert.ok(result.results.some((hit: { id: string }) => hit.id === "alpha-tool"));
     assert.equal(result.results.some((hit: { body?: unknown }) => "body" in hit), false);
     await assert.rejects(() => search.execute({ query: "   " }), /must not be blank/);
+    await assert.rejects(
+      () => search.execute({ query: "alpha widget", bogus: true }),
+      /unknown field: bogus/,
+    );
+    await assert.rejects(() => search.execute(null), /query must be a string/);
 
-    const locate = tools.find((tool) => tool.name === "locate_skill")!;
     const located = JSON.parse((await locate.execute({ id: "alpha-tool" })).content);
     assert.equal(located.id, "alpha-tool");
     await assert.rejects(() => locate.execute({ id: "  " }), /must not be empty/);
+    await assert.rejects(
+      () => locate.execute({ id: "alpha-tool", extra: 1 }),
+      /unknown field: extra/,
+    );
+    await assert.rejects(() => locate.execute([]), /id must be a string/);
 
     const event = { prompt: { text: "alpha widget" } };
     await promptHook!(event);
     assert.match(event.prompt.text, /\[skill-router\] alpha-tool may apply/);
+
+    // Multiple hits: the appended block must be exactly the shared format.
+    const multi = { prompt: { text: "alpha beta widget" } };
+    await promptHook!(multi);
+    const expectedHits = await new Catalog(loadConfig(configPath)).hint("alpha beta widget");
+    const expectedLine = formatHintLine(expectedHits);
+    assert.equal(expectedHits.length, 2);
+    assert.equal(expectedLine.split("\n").length, 2);
+    assert.ok(expectedLine.split("\n").every((line) => line.startsWith(`${HINT_PREFIX} `)));
+    assert.equal(multi.prompt.text, `alpha beta widget\n\n${expectedLine}`);
 
     const firstCount = event.prompt.text.split("[skill-router]").length - 1;
     await promptHook!(event);

@@ -3,10 +3,10 @@ import path from "node:path";
 import { Catalog, CatalogError } from "../core/catalog.ts";
 import { isPathInside, safeRealpath } from "../core/security.ts";
 import type { Config } from "../core/types.ts";
+import { MAX_ID_CHARS, MAX_QUERY_CHARS, formatHintLine } from "../toolset.ts";
 import { runMcp } from "./mcp.ts";
 
 /** PLAN §6.2 #7: hard input caps (argument errors, exit code 1). */
-const MAX_QUERY_CHARS = 4_000;
 const MAX_HINT_CHARS = 8_000;
 
 /** PLAN §8: only these hosts have a documented stdin hook protocol. */
@@ -112,12 +112,6 @@ function hookPrompt(raw: string): { text: string; invocationNum?: number } {
   }
 }
 
-function hintLine(hits: Awaited<ReturnType<Catalog["hint"]>>): string {
-  return hits
-    .map((h) => `[skill-router] ${h.id} may apply — ${h.summary} — ${h.path}`)
-    .join("\n");
-}
-
 /**
  * Host hook contracts verified against Codex 0.169.0 and Agy 1.5.24 (2026-12):
  * - Codex `UserPromptSubmit` accepts `hookSpecificOutput.additionalContext`.
@@ -127,7 +121,7 @@ function hintLine(hits: Awaited<ReturnType<Catalog["hint"]>>): string {
  *   `invocationNum` is 0-based, so the first user turn carries 0.
  */
 function hookPayload(host: "codex" | "agy", hits: Awaited<ReturnType<Catalog["hint"]>>): string | null {
-  const line = hintLine(hits);
+  const line = formatHintLine(hits);
   if (host === "agy") {
     return JSON.stringify({
       injectSteps: line ? [{ systemMessage: { systemMessage: line } }] : [],
@@ -337,7 +331,7 @@ export async function runCli(argv: string[], catalog: Catalog, config: Config): 
   if (command === "locate") {
     const id = firstPositional(args);
     if (id === undefined) throw new Error("locate requires an id");
-    if ([...id].length > 200) throw new Error("locate id exceeds 200 characters");
+    if ([...id].length > MAX_ID_CHARS) throw new Error("locate id exceeds 200 characters");
     const location = await catalog.locate(id);
     if (wantJson) json(location);
     else {
@@ -387,7 +381,7 @@ export async function runCli(argv: string[], catalog: Catalog, config: Config): 
     }
     if (wantJson) json(hintJson(hits));
     else {
-      const line = hintLine(hits);
+      const line = formatHintLine(hits);
       if (line) out(line);
     }
     return 0;

@@ -56,6 +56,12 @@ docs/           使用、配置、宿主、协议、开发文档
 - `mcp.ts`：官方 SDK v2 的 `McpServer` + `serveStdio`；两个 path-only 工具；`Semaphore(32)`；legacy `initialize` 兼容 shim
 - `cli.ts`：`mcp` / `search` / `locate` / `hint` / `status`；hook fail-open；退出码
 
+### 共享工具契约
+
+- `src/toolset.ts`：工具名、描述、JSON Schema、输入校验、执行和 hint 行格式的唯一来源
+- 依赖方向：`src/core/*` <- `src/toolset.ts` <- 轻量 MCP/OpenCode 适配层
+- MCP 用 `z.fromJSONSchema` 把共享 JSON Schema 转成 SDK 所需的 Standard Schema；OpenCode 直接消费同一份 JSON Schema
+
 ### Hosts
 
 - `hosts/codex`：自包含 Codex plugin（manifest、hooks、`bin/server.mjs`、config、skill）
