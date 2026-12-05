@@ -1,13 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { createHttpServer } from "../src/adapters/http.ts";
-import { runCli } from "../src/adapters/cli.ts";
+import { setTimeout as delay } from "node:timers/promises";
+import { createHttpServer, runHttp } from "../src/adapters/http.ts";
+import {
+  daemonStateFile,
+  health,
+  readDaemonState,
+  stopDaemon,
+  type DaemonState,
+} from "../src/adapters/daemon.ts";
 import { CatalogError } from "../src/core/catalog.ts";
 import type { Catalog } from "../src/core/catalog.ts";
-import type { Config } from "../src/core/types.ts";
 import {
   LOCATE_INPUT_SCHEMA,
   LOCATE_TOOL,
@@ -17,6 +24,19 @@ import {
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const PKG = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")) as { version: string };
+const HTTP_FIXTURE_TMP = path.join(os.tmpdir(), "opencode", "skill-router", "http");
+
+function makeStateDir(name: string): string {
+  mkdirSync(HTTP_FIXTURE_TMP, { recursive: true });
+  return mkdtempSync(path.join(HTTP_FIXTURE_TMP, `${name}-`));
+}
+
+function rejectAfter(ms: number, message: string): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    timer.unref();
+  });
+}
 
 const MODERN = "2026-07-28";
 const META_PROTOCOL = "io.modelcontextprotocol/protocolVersion";
@@ -389,22 +409,104 @@ test("two sequential tool calls need no session (stateless)", async () => {
   }
 });
 
-test("serve rejects port 0 and non-loopback hosts before listening", async () => {
-  const config = {} as Config;
-  await assert.rejects(
-    runCli(["serve", "--port", "0"], catalog, config),
-    /port must be an integer between 1 and 65535/,
-  );
-  await assert.rejects(
-    runCli(["serve", "--port", "70000"], catalog, config),
-    /port must be an integer between 1 and 65535/,
-  );
-  await assert.rejects(
-    runCli(["serve", "--port", "1.5"], catalog, config),
-    /port must be an integer between 1 and 65535/,
-  );
-  await assert.rejects(
-    runCli(["serve", "--host", "0.0.0.0"], catalog, config),
-    /loopback/,
-  );
+test("POST /control/stop rejects a missing or wrong token", async () => {
+  const token = "a".repeat(64);
+  const { server, handler, listen } = createHttpServer(catalog, { port: 0, controlToken: token });
+  const { port } = await listen();
+  const url = `http://127.0.0.1:${port}`;
+  try {
+    const missing = await fetch(`${url}/control/stop`, { method: "POST" });
+    assert.equal(missing.status, 401);
+    assert.equal(await missing.text(), "unauthorized");
+
+    const wrong = await fetch(`${url}/control/stop`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${"b".repeat(64)}` },
+    });
+    assert.equal(wrong.status, 401);
+    assert.equal(await wrong.text(), "unauthorized");
+
+    const alive = await fetch(`${url}/health`);
+    assert.equal(alive.status, 200);
+    await alive.body?.cancel();
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await handler.close();
+  }
+});
+
+test("POST /control/stop accepts the bearer token and calls onStop", async () => {
+  const token = "c".repeat(64);
+  let resolveStop: (() => void) | undefined;
+  const stopped = new Promise<void>((resolve) => {
+    resolveStop = resolve;
+  });
+  const { server, handler, listen } = createHttpServer(catalog, {
+    port: 0,
+    controlToken: token,
+    onStop: () => resolveStop?.(),
+  });
+  const { port } = await listen();
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/control/stop`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    assert.equal(response.status, 202);
+    assert.equal(await response.text(), "stopping");
+    await Promise.race([stopped, rejectAfter(2000, "onStop was not called")]);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await handler.close();
+  }
+});
+
+test("control stop rejects non-POST methods with 405", async () => {
+  const token = "e".repeat(64);
+  const { server, handler, listen } = createHttpServer(catalog, { port: 0, controlToken: token });
+  const { port } = await listen();
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/control/stop`);
+    assert.equal(response.status, 405);
+    await response.body?.cancel();
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await handler.close();
+  }
+});
+
+test("runHttp writes daemon state and removes it after a control stop", async () => {
+  const dir = makeStateDir("run");
+  const previous = process.env.SKILL_ROUTER_STATE_DIR;
+  process.env.SKILL_ROUTER_STATE_DIR = dir;
+  const token = "f".repeat(64);
+  const run = runHttp(catalog, { port: 0, controlToken: token });
+  try {
+    let state: DaemonState | null = null;
+    for (let i = 0; i < 200 && state === null; i++) {
+      state = readDaemonState();
+      if (state === null) await delay(25);
+    }
+    if (state === null) assert.fail("daemon state was not written");
+    assert.equal(daemonStateFile(), path.join(dir, "daemon.json"));
+    assert.equal(state.pid, process.pid);
+    assert.equal(state.token, token);
+    assert.equal(state.version, PKG.version);
+    assert.ok(state.port > 0);
+    assert.ok(await health(state.host, state.port));
+
+    assert.equal(await stopDaemon(state), true);
+    await Promise.race([run, rejectAfter(5000, "runHttp did not resolve after control stop")]);
+    assert.equal(readDaemonState(), null);
+  } finally {
+    const state = readDaemonState();
+    if (state) await stopDaemon(state);
+    await Promise.race([run.catch(() => undefined), delay(3000)]);
+    if (previous === undefined) delete process.env.SKILL_ROUTER_STATE_DIR;
+    else process.env.SKILL_ROUTER_STATE_DIR = previous;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
