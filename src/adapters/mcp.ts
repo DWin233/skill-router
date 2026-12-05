@@ -19,7 +19,7 @@ const SERVER_VERSION: string = pkg.version;
 const MAX_LINE = 1024 * 1024;
 const MAX_INFLIGHT = 32;
 const INSTRUCTIONS =
-  "Use search_skills when a task may need a local specialized skill; read the returned SKILL.md path natively. Do not ask the router for file contents.";
+  "Load and follow the `skill-router` skill when available; otherwise use `search_skills` and `locate_skill`.";
 
 export interface McpStreams {
   input?: Readable;

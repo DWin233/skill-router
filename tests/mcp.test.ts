@@ -246,7 +246,9 @@ test("initialize reports package.json version, capabilities, and bounded instruc
     assert.equal(response.result.serverInfo.version, PKG.version);
     const instructions = response.result.instructions as string;
     assert.ok(instructions.length <= 200, `instructions too long: ${instructions.length}`);
+    assert.match(instructions, /skill-router/);
     assert.match(instructions, /search_skills/);
+    assert.match(instructions, /locate_skill/);
   } finally {
     rpc.close();
   }
