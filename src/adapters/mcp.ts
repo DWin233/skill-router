@@ -6,33 +6,23 @@ import * as z from "zod";
 import pkg from "../../package.json" with { type: "json" };
 import { CatalogError } from "../core/catalog.ts";
 import type { Catalog } from "../core/catalog.ts";
-import type { SearchOptions } from "../core/types.ts";
+import {
+  executeLocate,
+  executeSearch,
+  LOCATE_INPUT_SCHEMA,
+  LOCATE_TOOL,
+  SEARCH_INPUT_SCHEMA,
+  SEARCH_TOOL,
+} from "../toolset.ts";
 
 const SERVER_VERSION: string = pkg.version;
 const MAX_LINE = 1024 * 1024;
 const MAX_INFLIGHT = 32;
+// The shared schema type is structurally a JSON Schema but lacks zod's index
+// signature, so bridge it once at the conversion boundary.
+type JsonSchemaInput = Parameters<typeof z.fromJSONSchema>[0];
 const INSTRUCTIONS =
   "Use search_skills when a task may need a local specialized skill; read the returned SKILL.md path natively. Do not ask the router for file contents.";
-
-const SEARCH_DESCRIPTION =
-  "Search local skills for specialized workflows when the task may need a skill not already in context. Returns id, summary, absolute SKILL.md path, domain, and size; read the returned path natively. For a known skill id, use locate_skill instead.";
-const LOCATE_DESCRIPTION =
-  "Return a skill's full description, absolute SKILL.md path, baseDir, top-level directories, and metadata by id. Does not return file contents or a recursive file list.";
-const TOOL_ANNOTATIONS = {
-  readOnlyHint: true,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: false,
-};
-
-const SEARCH_SCHEMA = z
-  .object({
-    query: z.string(),
-    limit: z.number().int().min(1).max(15).optional(),
-    root: z.string().optional(),
-  })
-  .strict();
-const LOCATE_SCHEMA = z.object({ id: z.string() }).strict();
 
 export interface McpStreams {
   input?: Readable;
@@ -112,41 +102,26 @@ export function buildServer(catalog: Catalog): McpServer {
   );
 
   server.registerTool(
-    "search_skills",
+    SEARCH_TOOL.name,
     {
-      description: SEARCH_DESCRIPTION,
-      inputSchema: SEARCH_SCHEMA,
-      annotations: TOOL_ANNOTATIONS,
+      description: SEARCH_TOOL.description,
+      inputSchema: z.fromJSONSchema(SEARCH_INPUT_SCHEMA as unknown as JsonSchemaInput),
+      annotations: SEARCH_TOOL.annotations,
     },
     async (args) => {
-      if (args.query.length > 0 && args.query.trim() === "") {
-        return toolError("INVALID_QUERY", "query must not be blank");
-      }
-      if ([...args.query].length > 4000) {
-        return toolError("INVALID_QUERY", "query exceeds 4000 characters");
-      }
-      const opts: SearchOptions = {};
-      if (args.limit !== undefined) opts.limit = args.limit;
-      if (args.root !== undefined) opts.root = args.root;
-      return limits.run(() => runTool(() => catalog.search(args.query, opts)));
+      return limits.run(() => runTool(() => executeSearch(catalog, args)));
     },
   );
 
   server.registerTool(
-    "locate_skill",
+    LOCATE_TOOL.name,
     {
-      description: LOCATE_DESCRIPTION,
-      inputSchema: LOCATE_SCHEMA,
-      annotations: TOOL_ANNOTATIONS,
+      description: LOCATE_TOOL.description,
+      inputSchema: z.fromJSONSchema(LOCATE_INPUT_SCHEMA as unknown as JsonSchemaInput),
+      annotations: LOCATE_TOOL.annotations,
     },
     async (args) => {
-      if (args.id.trim() === "") {
-        return toolError("INVALID_ID", "id must not be empty");
-      }
-      if ([...args.id].length > 200) {
-        return toolError("INVALID_ID", "id exceeds 200 characters");
-      }
-      return limits.run(() => runTool(() => catalog.locate(args.id)));
+      return limits.run(() => runTool(() => executeLocate(catalog, args)));
     },
   );
 

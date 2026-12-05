@@ -6,6 +6,12 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { runMcp } from "../src/adapters/mcp.ts";
 import type { Catalog } from "../src/core/catalog.ts";
+import {
+  LOCATE_INPUT_SCHEMA,
+  LOCATE_TOOL,
+  SEARCH_INPUT_SCHEMA,
+  SEARCH_TOOL,
+} from "../src/toolset.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const FIXTURE = path.join(ROOT, "tests", "fixtures", "mcp-server.ts");
@@ -641,6 +647,38 @@ test("tools/list exposes exactly 2 annotated tools within 1200 chars", async () 
       JSON.stringify(response.result.tools).length <= 1200,
       `schema too large: ${JSON.stringify(response.result.tools).length}`,
     );
+  } finally {
+    rpc.close();
+  }
+});
+
+test("tools/list schemas, descriptions, and annotations match the shared contract", async () => {
+  const rpc = start();
+  try {
+    await initialized(rpc);
+    const response = await rpc.request("tools/list");
+    const tools = response.result.tools as Message[];
+    const byName = new Map(tools.map((tool) => [tool.name, tool]));
+
+    const cases = [
+      { shared: SEARCH_TOOL, schema: SEARCH_INPUT_SCHEMA },
+      { shared: LOCATE_TOOL, schema: LOCATE_INPUT_SCHEMA },
+    ];
+    for (const { shared, schema } of cases) {
+      const tool = byName.get(shared.name);
+      assert.ok(tool, `missing tool ${shared.name}`);
+      assert.equal(tool.description, shared.description, `${shared.name} description`);
+      assert.deepEqual(tool.annotations, shared.annotations, `${shared.name} annotations`);
+
+      // The SDK may wrap the shared JSON Schema in a $schema envelope; drop
+      // only that key and require the rest to match the shared object exactly.
+      const inputSchema = { ...tool.inputSchema } as Message;
+      if (inputSchema.$schema !== undefined) {
+        assert.equal(typeof inputSchema.$schema, "string", `${shared.name} $schema`);
+        delete inputSchema.$schema;
+      }
+      assert.deepEqual(inputSchema, schema, `${shared.name} input schema`);
+    }
   } finally {
     rpc.close();
   }
