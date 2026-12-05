@@ -2,6 +2,8 @@ import { fileURLToPath } from "node:url";
 import { loadConfig, ConfigError } from "./core/config.ts";
 import { Catalog } from "./core/catalog.ts";
 import { isHookInvocation, runCliSafe } from "./adapters/cli.ts";
+import { runDaemonCommand } from "./adapters/daemon.ts";
+import { runInstallSkillCommand } from "./adapters/install-skill.ts";
 import { runMcp } from "./adapters/mcp.ts";
 
 /** Bundled config copied next to `bin/`; used only to seed `${PLUGIN_DATA}`. */
@@ -34,6 +36,16 @@ function parseServeOptions(argv: string[]): { host: string; port: number } {
   return { host, port };
 }
 
+/** Command failures outside the catalog path print one line and exit 1. */
+async function runEarly(fn: () => Promise<number>): Promise<number> {
+  try {
+    return await fn();
+  } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    return 1;
+  }
+}
+
 async function main(): Promise<void> {
   const args = [...process.argv.slice(2)];
   const hookMode = isHookInvocation(args);
@@ -44,14 +56,28 @@ async function main(): Promise<void> {
     if (!configPath) throw new ConfigError("--config requires a path");
     args.splice(configIndex, 2);
   }
-  const config = loadConfig(configPath, process.env, TEMPLATE_CONFIG_PATH);
-  const catalog = new Catalog(config);
+
+  // These commands do not need a valid skill-router config.
+  if (args[0] === "daemon") {
+    process.exitCode = await runEarly(() => runDaemonCommand(args.slice(1), { configPath }));
+    return;
+  }
+  if (args[0] === "install-skill") {
+    process.exitCode = await runEarly(() => runInstallSkillCommand(args.slice(1)));
+    return;
+  }
+
   if (args[0] === "serve") {
     const { host, port } = parseServeOptions(args.slice(1));
+    const config = loadConfig(configPath, process.env, TEMPLATE_CONFIG_PATH);
+    const catalog = new Catalog(config);
     const { runHttp } = await import("./adapters/http.ts");
     await runHttp(catalog, { host, port });
     return;
   }
+
+  const config = loadConfig(configPath, process.env, TEMPLATE_CONFIG_PATH);
+  const catalog = new Catalog(config);
   if (args.length === 0 || args[0] === "mcp") {
     await runMcp(catalog);
     return;

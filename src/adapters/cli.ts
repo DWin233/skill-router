@@ -4,16 +4,6 @@ import { Catalog, CatalogError } from "../core/catalog.ts";
 import { isPathInside, safeRealpath } from "../core/security.ts";
 import type { Config } from "../core/types.ts";
 import { MAX_ID_CHARS, MAX_QUERY_CHARS, formatHintLine } from "../toolset.ts";
-import {
-  readDaemonState,
-  removeDaemonState,
-  restartDaemon,
-  startDaemon,
-  statusDaemon,
-  stopDaemon,
-  waitForDaemonStop,
-  type DaemonState,
-} from "./daemon.ts";
 import { runMcp } from "./mcp.ts";
 
 /** Hard input caps (argument errors, exit code 1). */
@@ -304,68 +294,11 @@ async function checkHosts(config: Config): Promise<void> {
   json(rows);
 }
 
-/** Daemon start output: identity without the control token. */
-function publicDaemonState(state: DaemonState) {
-  return {
-    running: true,
-    pid: state.pid,
-    host: state.host,
-    port: state.port,
-    version: state.version,
-    startedAt: state.startedAt,
-  };
-}
-
 export async function runCli(argv: string[], catalog: Catalog, config: Config): Promise<number> {
   const args = [...argv];
   const command = args.shift() ?? "mcp";
   if (command === "mcp") {
     await runMcp(catalog);
-    return 0;
-  }
-  if (command === "daemon") {
-    const sub = args.shift();
-    if (sub !== "start" && sub !== "stop" && sub !== "status" && sub !== "restart") {
-      throw new Error("daemon requires a subcommand: start, stop, status, restart");
-    }
-    const host = takeFlag(args, ["--host"]) ?? "127.0.0.1";
-    const portRaw = takeFlag(args, ["--port"]);
-    let port = 47321;
-    if (portRaw !== undefined) {
-      if (!/^\d+$/.test(portRaw) || Number(portRaw) < 1 || Number(portRaw) > 65535) {
-        throw new Error("port must be an integer between 1 and 65535");
-      }
-      port = Number(portRaw);
-    }
-
-    if (sub === "status") {
-      json(await statusDaemon());
-      return 0;
-    }
-
-    if (sub === "stop") {
-      const state = readDaemonState();
-      if (state === null) {
-        json({ running: false });
-        return 0;
-      }
-      await stopDaemon(state);
-      if (!(await waitForDaemonStop(state))) throw new Error("daemon did not stop");
-      removeDaemonState(state.pid);
-      json({ running: false });
-      return 0;
-    }
-
-    if (sub === "restart") {
-      const state = readDaemonState();
-      if (state !== null) {
-        await stopDaemon(state);
-        if (!(await waitForDaemonStop(state))) throw new Error("daemon did not stop");
-        removeDaemonState(state.pid);
-      }
-    }
-
-    json(publicDaemonState(await startDaemon({ host, port, configPath: config.configPath })));
     return 0;
   }
   const wantJson = takeBoolean(args, "--json");
