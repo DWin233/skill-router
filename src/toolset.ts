@@ -5,6 +5,8 @@ import type { HintHit, SearchOptions, SearchResponse, SkillLocation } from "./co
 /** Tool-level input limits, shared by every host binding. */
 export const MAX_QUERY_CHARS = 4000;
 export const MAX_ID_CHARS = 200;
+export const LIMIT_MIN = 1;
+export const LIMIT_MAX = 15;
 
 /** Prefix for the prompt hint lines. */
 export const HINT_PREFIX = "[skill-router]";
@@ -53,7 +55,7 @@ export const SEARCH_INPUT_SCHEMA: ToolInputSchema = {
   type: "object",
   properties: {
     query: { type: "string" },
-    limit: { type: "integer", minimum: 1, maximum: 15 },
+    limit: { type: "integer", minimum: LIMIT_MIN, maximum: LIMIT_MAX },
     root: { type: "string" },
   },
   required: ["query"],
@@ -83,8 +85,11 @@ export const LOCATE_TOOL: ToolDefinition = {
   annotations: TOOL_ANNOTATIONS,
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+/** Only plain objects (or null-prototype objects) are valid tool arguments. */
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
 }
 
 function rejectUnknown(input: Record<string, unknown>, allowed: readonly string[], code: string): void {
@@ -94,8 +99,8 @@ function rejectUnknown(input: Record<string, unknown>, allowed: readonly string[
 }
 
 export function parseSearchInput(input: unknown): SearchInput {
-  if (!isRecord(input)) throw new CatalogError("INVALID_QUERY", "query must be a string");
-  rejectUnknown(input, ["query", "limit", "root"], "INVALID_QUERY");
+  if (!isPlainObject(input)) throw new CatalogError("INVALID_QUERY", "query must be a string");
+  rejectUnknown(input, Object.keys(SEARCH_INPUT_SCHEMA.properties), "INVALID_QUERY");
 
   const query = input.query;
   if (typeof query !== "string") throw new CatalogError("INVALID_QUERY", "query must be a string");
@@ -103,21 +108,31 @@ export function parseSearchInput(input: unknown): SearchInput {
     throw new CatalogError("INVALID_QUERY", "query must not be blank");
   }
   if ([...query].length > MAX_QUERY_CHARS) {
-    throw new CatalogError("INVALID_QUERY", "query exceeds 4000 characters");
+    throw new CatalogError("INVALID_QUERY", `query exceeds ${MAX_QUERY_CHARS} characters`);
   }
 
   let limit: number | undefined;
-  if (input.limit !== undefined) {
-    if (typeof input.limit !== "number" || !Number.isInteger(input.limit) || input.limit < 1 || input.limit > 15) {
-      throw new CatalogError("INVALID_QUERY", "limit must be an integer between 1 and 15");
+  if (Object.hasOwn(input, "limit")) {
+    const value = input.limit;
+    if (
+      typeof value !== "number" ||
+      !Number.isInteger(value) ||
+      value < LIMIT_MIN ||
+      value > LIMIT_MAX
+    ) {
+      throw new CatalogError(
+        "INVALID_QUERY",
+        `limit must be an integer between ${LIMIT_MIN} and ${LIMIT_MAX}`,
+      );
     }
-    limit = input.limit;
+    limit = value;
   }
 
   let root: string | undefined;
-  if (input.root !== undefined) {
-    if (typeof input.root !== "string") throw new CatalogError("INVALID_QUERY", "root must be a string");
-    root = input.root;
+  if (Object.hasOwn(input, "root")) {
+    const value = input.root;
+    if (typeof value !== "string") throw new CatalogError("INVALID_QUERY", "root must be a string");
+    root = value;
   }
 
   return {
@@ -128,13 +143,15 @@ export function parseSearchInput(input: unknown): SearchInput {
 }
 
 export function parseLocateInput(input: unknown): LocateInput {
-  if (!isRecord(input)) throw new CatalogError("INVALID_ID", "id must be a string");
-  rejectUnknown(input, ["id"], "INVALID_ID");
+  if (!isPlainObject(input)) throw new CatalogError("INVALID_ID", "id must be a string");
+  rejectUnknown(input, Object.keys(LOCATE_INPUT_SCHEMA.properties), "INVALID_ID");
 
   const id = input.id;
   if (typeof id !== "string") throw new CatalogError("INVALID_ID", "id must be a string");
   if (id.trim() === "") throw new CatalogError("INVALID_ID", "id must not be empty");
-  if ([...id].length > MAX_ID_CHARS) throw new CatalogError("INVALID_ID", "id exceeds 200 characters");
+  if ([...id].length > MAX_ID_CHARS) {
+    throw new CatalogError("INVALID_ID", `id exceeds ${MAX_ID_CHARS} characters`);
+  }
 
   return { id };
 }

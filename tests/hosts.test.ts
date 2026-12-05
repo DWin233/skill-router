@@ -594,6 +594,10 @@ test("opencode plugin registers 2 tools, 1 skill, and a working prompt hint", { 
       () => search.execute({ query: "alpha widget", bogus: true }),
       /unknown field: bogus/,
     );
+    await assert.rejects(
+      () => search.execute({ query: "alpha", limit: undefined }),
+      /limit must be an integer between 1 and 15/,
+    );
     await assert.rejects(() => search.execute(null), /query must be a string/);
 
     const located = JSON.parse((await locate.execute({ id: "alpha-tool" })).content);

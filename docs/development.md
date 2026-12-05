@@ -30,6 +30,7 @@ npm run build
 
 ```text
 src/core/       config、frontmatter、scanner、security、text/rank、catalog、hint
+src/toolset.ts  共享工具契约（工具名、描述、JSON Schema、输入校验、执行）
 src/adapters/   MCP stdio server（官方 SDK v2）、CLI
 src/index.ts    入口（无参数/mcp -> MCP，否则 CLI）
 hosts/          Codex/Agy/OpenCode 自包含插件包；OpenCode 源码在 src/hosts/opencode.ts
@@ -59,8 +60,8 @@ docs/           使用、配置、宿主、协议、开发文档
 ### 共享工具契约
 
 - `src/toolset.ts`：工具名、描述、JSON Schema、输入校验、执行和 hint 行格式的唯一来源
-- 依赖方向：`src/core/*` <- `src/toolset.ts` <- 轻量 MCP/OpenCode 适配层
-- MCP 用 `z.fromJSONSchema` 把共享 JSON Schema 转成 SDK 所需的 Standard Schema；OpenCode 直接消费同一份 JSON Schema
+- 依赖方向：`src/core/*` <- `src/toolset.ts` <- 轻量 MCP/OpenCode/CLI 适配层
+- MCP 用一个 StandardSchema 适配器把共享 JSON Schema 原样暴露给 `tools/list`，参数校验仍由共享 parser 负责；OpenCode 直接消费同一份 JSON Schema
 
 ### Hosts
 
@@ -80,8 +81,7 @@ docs/           使用、配置、宿主、协议、开发文档
 
 运行时源码依赖：
 
-- `@modelcontextprotocol/server@2.4.0`（Apache-2.0）
-- `zod@4.6.7`（MIT）
+- `@modelcontextprotocol/server@2.4.0`（Apache-2.0，内部依赖 zod）
 
 它们由 Bun 打包进 `dist/server.mjs`，运行时不需要 `node_modules`。开发依赖：`typescript@5.9.3`、`@types/node@26.6.5`。
 

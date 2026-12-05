@@ -671,15 +671,7 @@ test("tools/list schemas, descriptions, and annotations match the shared contrac
       assert.ok(tool, `missing tool ${shared.name}`);
       assert.equal(tool.description, shared.description, `${shared.name} description`);
       assert.deepEqual(tool.annotations, shared.annotations, `${shared.name} annotations`);
-
-      // The SDK may wrap the shared JSON Schema in a $schema envelope; drop
-      // only that key and require the rest to match the shared object exactly.
-      const inputSchema = { ...tool.inputSchema } as Message;
-      if (inputSchema.$schema !== undefined) {
-        assert.equal(typeof inputSchema.$schema, "string", `${shared.name} $schema`);
-        delete inputSchema.$schema;
-      }
-      assert.deepEqual(inputSchema, schema, `${shared.name} input schema`);
+      assert.deepEqual(tool.inputSchema, schema, `${shared.name} input schema`);
     }
   } finally {
     rpc.close();
@@ -967,7 +959,7 @@ test("invalid jsonrpc frames are dropped and notifications stay one-way", async 
   }
 });
 
-test("tools/call schema validation returns isError tool results", async () => {
+test("tools/call invalid arguments return the shared {code, message} tool results", async () => {
   const rpc = start();
   try {
     await initialized(rpc);
@@ -984,15 +976,21 @@ test("tools/call schema validation returns isError tool results", async () => {
       ["locate_skill", {}],
     ];
     for (const [name, args] of invalidParams) {
+      const label = `${name} ${JSON.stringify(args)}`;
       const response = await rpc.request("tools/call", { name, arguments: args });
-      assert.equal(response.error, undefined, `${name} ${JSON.stringify(args)}`);
-      assert.equal(response.result.isError, true, `${name} ${JSON.stringify(args)}`);
-      assert.match(
-        response.result.content[0].text,
-        /validation|Invalid input|Unrecognized/i,
-        `${name} ${JSON.stringify(args)}`,
-      );
+      assert.equal(response.error, undefined, label);
+      assert.equal(response.result.isError, true, label);
+      const payload = JSON.parse(response.result.content[0].text);
+      assert.equal(payload.code, name === "search_skills" ? "INVALID_QUERY" : "INVALID_ID", label);
+      assert.equal(typeof payload.message, "string", label);
+      assert.ok(payload.message.length > 0, label);
     }
+
+    const unknownField = await rpc.request("tools/call", {
+      name: "search_skills",
+      arguments: { query: "demo", extra: true },
+    });
+    assert.equal(JSON.parse(unknownField.result.content[0].text).message, "unknown field: extra");
 
     const allowed = await rpc.request("tools/call", {
       name: "search_skills",

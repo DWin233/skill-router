@@ -101,6 +101,34 @@ test("parseSearchInput rejects non-object input as an invalid query", () => {
   }
 });
 
+test("parseSearchInput accepts only plain objects", () => {
+  class QueryInput {
+    query = "pdf";
+  }
+  const customPrototype = Object.create({ query: "pdf" }) as Record<string, unknown>;
+  for (const input of [new Date(), new QueryInput(), customPrototype]) {
+    expectCatalogError(() => parseSearchInput(input), "INVALID_QUERY", "query must be a string");
+  }
+
+  const nullPrototype = Object.create(null) as Record<string, unknown>;
+  nullPrototype.query = "pdf";
+  assert.deepEqual(parseSearchInput(nullPrototype), { query: "pdf" });
+});
+
+test("parseSearchInput rejects present optional fields that are undefined", () => {
+  expectCatalogError(
+    () => parseSearchInput({ query: "x", limit: undefined }),
+    "INVALID_QUERY",
+    "limit must be an integer between 1 and 15",
+  );
+  expectCatalogError(
+    () => parseSearchInput({ query: "x", root: undefined }),
+    "INVALID_QUERY",
+    "root must be a string",
+  );
+  assert.deepEqual(parseSearchInput({ query: "x" }), { query: "x" });
+});
+
 test("parseSearchInput rejects wrong field types", () => {
   expectCatalogError(() => parseSearchInput({ query: 5 }), "INVALID_QUERY", "query must be a string");
   expectCatalogError(() => parseSearchInput({ query: "x", root: 5 }), "INVALID_QUERY", "root must be a string");
@@ -153,6 +181,20 @@ test("parseLocateInput rejects non-object input as an invalid id", () => {
   for (const input of [null, [], "pdf", 42, undefined]) {
     expectCatalogError(() => parseLocateInput(input), "INVALID_ID", "id must be a string");
   }
+});
+
+test("parseLocateInput accepts only plain objects", () => {
+  class IdInput {
+    id = "pdf";
+  }
+  const customPrototype = Object.create({ id: "pdf" }) as Record<string, unknown>;
+  for (const input of [new Date(), new IdInput(), customPrototype]) {
+    expectCatalogError(() => parseLocateInput(input), "INVALID_ID", "id must be a string");
+  }
+
+  const nullPrototype = Object.create(null) as Record<string, unknown>;
+  nullPrototype.id = "pdf";
+  assert.deepEqual(parseLocateInput(nullPrototype), { id: "pdf" });
 });
 
 test("parseLocateInput rejects wrong types and unknown fields", () => {
@@ -232,6 +274,18 @@ test("executeSearch validates before touching the catalog", async () => {
   assert.deepEqual(calls, []);
 });
 
+const LOCATION: SkillLocation = {
+  id: "pdf",
+  name: "pdf",
+  description: "PDF tooling",
+  path: "C:\\skills\\pdf\\SKILL.md",
+  baseDir: "C:\\skills\\pdf",
+  sizeBytes: 100,
+  topLevelDirs: ["references"],
+  domain: "documents",
+  root: "library",
+};
+
 function fakeLocateCatalog(location: SkillLocation) {
   const calls: string[] = [];
   return {
@@ -246,38 +300,16 @@ function fakeLocateCatalog(location: SkillLocation) {
 }
 
 test("executeLocate delegates the parsed id and passes the result through", async () => {
-  const location: SkillLocation = {
-    id: "pdf",
-    name: "pdf",
-    description: "PDF tooling",
-    path: "C:\\skills\\pdf\\SKILL.md",
-    baseDir: "C:\\skills\\pdf",
-    sizeBytes: 100,
-    topLevelDirs: ["references"],
-    domain: "documents",
-    root: "library",
-  };
-  const { calls, catalog } = fakeLocateCatalog(location);
+  const { calls, catalog } = fakeLocateCatalog(LOCATION);
 
   const result = await executeLocate(catalog, { id: "pdf" });
 
-  assert.equal(result, location);
+  assert.equal(result, LOCATION);
   assert.deepEqual(calls, ["pdf"]);
 });
 
 test("executeLocate validates before touching the catalog", async () => {
-  const location: SkillLocation = {
-    id: "pdf",
-    name: "pdf",
-    description: "PDF tooling",
-    path: "C:\\skills\\pdf\\SKILL.md",
-    baseDir: "C:\\skills\\pdf",
-    sizeBytes: 100,
-    topLevelDirs: [],
-    domain: "documents",
-    root: "library",
-  };
-  const { calls, catalog } = fakeLocateCatalog(location);
+  const { calls, catalog } = fakeLocateCatalog({ ...LOCATION, topLevelDirs: [] });
 
   await assert.rejects(() => executeLocate(catalog, { id: "" }), CatalogError);
   assert.deepEqual(calls, []);
