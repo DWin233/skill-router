@@ -6,10 +6,10 @@ import type { Config } from "../core/types.ts";
 import { MAX_ID_CHARS, MAX_QUERY_CHARS, formatHintLine } from "../toolset.ts";
 import { runMcp } from "./mcp.ts";
 
-/** PLAN §6.2 #7: hard input caps (argument errors, exit code 1). */
+/** Hard input caps (argument errors, exit code 1). */
 const MAX_HINT_CHARS = 8_000;
 
-/** PLAN §8: only these hosts have a documented stdin hook protocol. */
+/** Only these hosts have a documented stdin hook protocol. */
 const STDIN_HOOKS = ["codex", "agy"] as const;
 
 /**
@@ -136,7 +136,7 @@ function hookPayload(host: "codex" | "agy", hits: Awaited<ReturnType<Catalog["hi
   });
 }
 
-/** PLAN §8: hint JSON carries exactly id/summary/path/score/coverage. */
+/** Hint JSON carries exactly id/summary/path/score/coverage. */
 function hintJson(hits: Awaited<ReturnType<Catalog["hint"]>>) {
   return {
     hits: hits.map((h) => ({
@@ -151,7 +151,7 @@ function hintJson(hits: Awaited<ReturnType<Catalog["hint"]>>) {
 
 type ProbeStatus = "ok" | "denied" | "missing";
 
-/** PLAN §8: ENOENT/ENOTDIR are missing; EACCES/EPERM are denied. */
+/** ENOENT/ENOTDIR are missing; EACCES/EPERM are denied. */
 function probeErrorStatus(error: unknown): ProbeStatus {
   const code = (error as NodeJS.ErrnoException | undefined)?.code;
   if (code === "EACCES" || code === "EPERM") return "denied";
@@ -159,7 +159,7 @@ function probeErrorStatus(error: unknown): ProbeStatus {
 }
 
 /**
- * PLAN §8: probe one configured root/target without mutating it.
+ * Probe one configured root/target without mutating it.
  * - missing: directory absent (ENOENT/ENOTDIR) or no accessible SKILL.md sample
  * - denied:  EACCES/EPERM on stat/readdir/read
  * - ok:      directory readable; if a first-level SKILL.md exists, a 1-byte read works

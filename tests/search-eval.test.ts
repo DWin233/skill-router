@@ -5,7 +5,7 @@ import fs from "node:fs";
 import { Catalog } from "../src/core/catalog.ts";
 import type { Config } from "../src/core/types.ts";
 
-// PLAN §5.4 evaluation set: 30 real tasks, separate from the 8 smoke queries in
+// Real-task evaluation set (docs/search.md): 30 real tasks, separate from the 8 smoke queries in
 // search.test.ts. It uses the real library and is skipped when the library is
 // absent. Expected sets are deliberately tolerant (any of a few plausible ids)
 // because the library drifts and `rules` are user-maintained.

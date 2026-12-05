@@ -156,7 +156,7 @@ node dist/server.mjs mcp --config C:\Users\<you>\.config\skill-router\config.jso
 3. 用宿主自己的 read 工具打开 `SKILL.md`
 4. 已知 id 时改用 `locate_skill`
 
-`initialize` 的 `instructions` 会重复这个流程；工具带 `readOnlyHint`、`idempotentHint`、`destructiveHint: false`、`openWorldHint: false` 注解。
+`initialize` 的 `instructions` 是短指针：优先加载 `skill-router` bootstrap skill，否则直接使用两个工具。工具带 `readOnlyHint`、`idempotentHint`、`destructiveHint: false`、`openWorldHint: false` 注解。
 
 服务端同时支持 legacy `<= 2025-11-25` 和现代 `2026-07-28`，每条连接固定一种协议代际。OpenCode 的 `protocol` 可设为 `auto`（默认探测现代协议后回退）、`legacy` 或 `2026-07-28`。细节见 [MCP 协议与工具契约](protocol.md)。
 

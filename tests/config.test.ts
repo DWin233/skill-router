@@ -277,7 +277,7 @@ test("does not fall back to the default when an explicit path is missing", async
 // Defaults and merging
 // ---------------------------------------------------------------------------
 
-test("fills defaults from PLAN §4 and records configPath", async (t) => {
+test("fills config defaults and records configPath", async (t) => {
   const dir = await makeCase(t);
   const file = await writeConfig(dir, '{"roots":[{"path":"skills"}]}');
 

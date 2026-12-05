@@ -24,7 +24,7 @@ npm run build
 | `npm run build:exe` | 可选单文件 exe（约 110 MB） |
 | `npm run verify` | 测试 + 类型检查 |
 
-当前基线：252 tests，251 pass / 1 POSIX skip；`mcp.test.ts` 43 项。`dist/server.mjs` 约 0.90 MB。
+测试数量和产物体积以 `npm test` / `npm run build` 的实际输出为准，不在文档里维护固定基线。
 
 ## 目录结构
 
@@ -38,44 +38,12 @@ hosts/          Codex/Agy/OpenCode 自包含插件包；OpenCode 源码在 src/h
 scripts/        build-hosts.ts
 shared/skills/  bootstrap skill 源文件
 tests/          node --test 测试与 fixture
-docs/           使用、配置、宿主、协议、开发文档
+docs/           架构、检索、配置、宿主、协议、开发文档与 ADR
 ```
 
-## 架构要点
+## 架构
 
-### Core
-
-- `config.ts`：JSONC 解析、配置发现、字段校验、`PLUGIN_DATA` 种子复制
-- `frontmatter.ts`：`SKILL.md` frontmatter 解析（嵌套、行内 JSON、块标量、BOM、CRLF）
-- `scanner.ts`：多根目录扫描、符号链接白名单、diagnostic
-- `security.ts`：路径规范化、realpath 校验、越界链接拒绝
-- `text.ts` / `rank.ts`：分词、BM25 风格排序、prefix/触发词信号
-- `catalog.ts`：异步索引、TTL 刷新、search/locate/hint/status
-
-### Adapters
-
-- `mcp.ts`：官方 SDK v2 的 `McpServer` + `serveStdio`；两个 path-only 工具；`Semaphore(32)`；legacy `initialize` 兼容 shim
-- `cli.ts`：`mcp` / `search` / `locate` / `hint` / `status`；hook fail-open；退出码
-
-### 共享工具契约
-
-- `src/toolset.ts`：工具名、描述、JSON Schema、输入校验、执行和 hint 行格式的唯一来源
-- 依赖方向：`src/core/*` <- `src/toolset.ts` <- 轻量 MCP/OpenCode/CLI 适配层
-- MCP 用一个 StandardSchema 适配器把共享 JSON Schema 原样暴露给 `tools/list`，参数校验仍由共享 parser 负责；OpenCode 直接消费同一份 JSON Schema
-
-### Hosts
-
-- `hosts/codex`：自包含 Codex plugin（manifest、hooks、`bin/server.mjs`、config、skill）
-- `hosts/agy`：自包含 Agy plugin（`mcp_config.json`、`hooks.json`、`bin/server.mjs`、config、skill）
-- `hosts/opencode`：自包含进程内插件（`plugin.js`、config、skill），直接注册两个工具和 bootstrap skill
-- `hosts/codex-marketplace`：构建时从 `dist/hosts/codex` 生成的本地 marketplace 包装
-
-### 设计约束
-
-- path-only：只读取目录项、frontmatter 和 `SKILL.md` 前缀，不读取完整正文/资源；返回体不含正文
-- 不修改宿主配置，不注册原生技能根
-- 单文件产物：SDK、zod 在构建期打包
-- 缓存只加速扫描，不作为授权凭证；真正读取前重新校验 realpath
+模块边界、依赖方向、path-only、触发层和安全不变量见 [架构](architecture.md)。本文只保留构建、测试和发布相关信息。
 
 ## 依赖与许可证
 
@@ -83,7 +51,7 @@ docs/           使用、配置、宿主、协议、开发文档
 
 - `@modelcontextprotocol/server@2.4.0`（Apache-2.0，内部依赖 zod）
 
-它们由 Bun 打包进 `dist/server.mjs`，运行时不需要 `node_modules`。开发依赖：`typescript@5.9.3`、`@types/node@26.6.5`。
+运行时依赖由 Bun 打包进 `dist/server.mjs`，运行时不需要 `node_modules`。开发依赖：`typescript@5.9.3`、`@types/node@26.6.5`。
 
 仓库同时维护：
 
@@ -104,7 +72,9 @@ docs/           使用、配置、宿主、协议、开发文档
 | `mcp.test.ts` | SDK 双协议、`_meta`、`-32022`、工具 schema、错误语义、并发、背压、EPIPE、>1 MB |
 | `e2e.test.ts` | 构建产物 legacy + modern 全流程 |
 | `hosts.test.ts` | 三端插件包结构与安装契约 |
+| `toolset.test.ts` | 共享工具契约、输入校验、执行、hint 行格式 |
 | `real-library.test.ts` | 真实库不变量；库不存在时 skip |
+| `search-eval.test.ts` | 真实任务评估集，独立于 smoke 查询 |
 | 其他 | config、frontmatter、scanner、security、search、hint、catalog、CLI |
 
 真实库验收使用不变量而不是固定数量：`indexed === scanned - excluded`、diagnostics 只允许 `broken-symlink`、关键技能存在、逻辑路径和真实路径都存在。
@@ -155,4 +125,11 @@ MCP 直连三模式（OpenCode）：
 9. 检查 `dist/server.mjs` 体积与 `NOTICE`
 10. 提交；不要提交 `dist/`、`node_modules/`、`hosts/config.jsonc`（个人配置）
 
-完整设计决策和验收契约见 [PLAN.md](../PLAN.md)。
+完整设计决策和验收契约见 [架构](architecture.md) 与 [ADR](adr/README.md)。
+
+## 文档边界
+
+- **当前行为**：`docs/*.md` + code + tests。文档与实现冲突时，以 code/tests 为准并更新文档。
+- **决策理由**：`docs/adr/`。ADR 不可改；新决定追加新 ADR，旧 ADR 标记 superseded。
+- **历史**：git history。不再维护需要同步的设计稿；外部设计一次拆入文档和 ADR 后删除。
+- 文档不复制完整 prompt、config 或 tool description；只链接源文件或测试。

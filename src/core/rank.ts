@@ -35,7 +35,7 @@ const BASE_WEIGHTS: Record<Field, number> = {
   aliases: 4,
   tags: 3,
   description: 1.8,
-  // Derived from keywords/aliases per PLAN §5.1.
+  // Derived from keywords/aliases.
   derivedKeywords: 3,
   derivedAliases: 2.2,
 };
@@ -157,7 +157,7 @@ export function createSearchIndex(
   }
 
   const entries: RankEntry[] = rawEntries.map(({ doc, stats, text }) => {
-    // PLAN §5.1: only keywords disable the description boost. Auto-filled
+    // Only explicit keywords disable the description boost. Auto-filled
     // triggers/tags/derived fields must not turn every skill into explicit meta.
     const hasKeywords = stats.keywords.tf.size > 0;
     const strengths = new Map<string, { score: number; name: boolean }>();
