@@ -1,10 +1,11 @@
 import { loadConfig, ConfigError } from "./core/config.ts";
 import { Catalog } from "./core/catalog.ts";
-import { runCliSafe } from "./adapters/cli.ts";
+import { isHookInvocation, runCliSafe } from "./adapters/cli.ts";
 import { runMcp } from "./adapters/mcp.ts";
 
 async function main(): Promise<void> {
   const args = [...process.argv.slice(2)];
+  const hookMode = isHookInvocation(args);
   const configIndex = args.indexOf("--config");
   let configPath: string | undefined;
   if (configIndex >= 0) {
@@ -18,10 +19,15 @@ async function main(): Promise<void> {
     await runMcp(catalog);
     return;
   }
-  process.exitCode = await runCliSafe(args, catalog, config);
+  process.exitCode = await runCliSafe(args, catalog, config, { failOpen: hookMode });
 }
 
 main().catch((error: unknown) => {
+  // A broken config or scan must not block a host prompt (Codex blocks on exit 2).
+  if (isHookInvocation(process.argv.slice(2))) {
+    process.exitCode = 0;
+    return;
+  }
   if (error instanceof ConfigError) {
     process.stderr.write(`${error.code}: ${error.message}\n`);
   } else {

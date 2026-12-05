@@ -1,0 +1,17 @@
+{
+  "description": "Inject at most two skill-router hint lines per user prompt.",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/bin/server.mjs\" hint --stdin-hook codex --config \"${PLUGIN_ROOT}/config.jsonc\"",
+            "timeout": 10,
+            "statusMessage": "Routing skills"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "router-hint": {
+    "enabled": true,
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node bin/server.mjs hint --stdin-hook agy --config config.jsonc",
+        "timeout": 10
+      }
+    ]
+  }
+}

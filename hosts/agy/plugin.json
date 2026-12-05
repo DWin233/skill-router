@@ -1,0 +1,9 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "skill-router",
+  "displayName": "Skill Router",
+  "version": "0.1.0",
+  "description": "Path-only local skill router: a stdio MCP server, one bootstrap skill, and a first-turn hint hook.",
+  "logo": "assets/logo.svg",
+  "keywords": ["skills", "skill-routing", "mcp", "matlab", "zotero"]
+}

@@ -696,28 +696,35 @@ Measure-Command { node dist\server.mjs status --json | Out-Null }
 | --- | --- | --- | --- |
 | **Codex** | ✅ | 根 `plugin.json`（portable）+ `mcp.json`（`mcpServers`）+ `skills/` | 个人 marketplace + `codex plugin add` |
 | **Agy** | ✅ | 原生 `plugin.json` + `mcp_config.json` + `skills/` + `rules/` | `agy plugin validate --strict` + `agy plugin install` |
-| **OpenCode V2** | ✅ | `Plugin.define` + `ctx.tool.transform` + `ctx.skill.transform` | 本地包 `bun link` 后加入 `plugins` |
+| **OpenCode V2** | ✅ | 默认导出 `{id, setup}` + `ctx.tool.transform` + `ctx.skill.transform`（`Plugin.define` 只是恒等包装） | 本地包目录直接加入 `plugins`（无需 `bun link`） |
 
 ### 13.2 包布局
 
 ```text
 dist/hosts/codex/
 ├─ plugin.json          # $schema agent-plugins 1.0.0 + extensions.com.openai
-├─ mcp.json             # command: "node", args: ["${PLUGIN_ROOT}/bin/server.mjs","mcp"]
+├─ mcp.json             # type:"stdio", command:"node", args:["${PLUGIN_ROOT}/bin/server.mjs","--config",...]
+├─ hooks/hooks.json     # UserPromptSubmit（command 内展开 ${PLUGIN_ROOT}）
+├─ config.jsonc         # ~ 路径 + allowedSymlinkTargets
 ├─ bin/server.mjs
 └─ skills/skill-router/SKILL.md
 
 dist/hosts/agy/
-├─ plugin.json          # $schema antigravity.google v1
-├─ mcp_config.json      # command: "node", args: ["${PLUGIN_ROOT}/bin/server.mjs","mcp"]（不写 cwd）
+├─ plugin.json          # $schema antigravity.google v1（strict 需 logo）
+├─ mcp_config.json      # command:"node"，只写 args；tools eager；不写 cwd
+├─ hooks.json           # PreInvocation（cwd=plugin root，用相对 bin/server.mjs）
+├─ config.jsonc
 ├─ bin/server.mjs
 ├─ skills/skill-router/SKILL.md
 └─ rules/AGENTS.md
 
 dist/hosts/opencode/
-├─ package.json
-├─ dist/index.js
+├─ package.json         # exports["."] -> ./dist/plugin.js
+├─ dist/plugin.js       # 默认导出 {id, setup}，内嵌 core + skill
+├─ config.jsonc
 └─ skills/skill-router/SKILL.md
+
+dist/hosts/codex-marketplace/   # .agents/plugins/marketplace.json + plugins/skill-router/
 ```
 
 ### 13.3 读权限（不要注册为原生 skills root）
@@ -792,7 +799,7 @@ description: Discover and route to 230+ local domain skills not already in conte
 | --- | --- |
 | OpenCode | `session.hook("prompt")` 修改 `event.prompt.text`；注意可能影响 Prompt Cache，优先用 MCP `instructions` + 工具描述，hook 作为可选增强 |
 | Codex | 插件 `hooks` 的 `UserPromptSubmit`，stdin JSON；`hint --stdin-hook codex`；首次需 `trusted_hash` |
-| Agy | `hooks.json` 的 `PreInvocation`，stdin JSON（`lastUserInput`/`invocationNum`），输出 `injectSteps`；仅 `invocationNum===1` 注入；`hint --stdin-hook agy` |
+| Agy | `hooks.json` 的 `PreInvocation`，stdin JSON（`lastUserInput`/`invocationNum`），输出 `injectSteps:[{systemMessage:{systemMessage}}]`；`invocationNum` 为 0 起，仅首轮 `0` 注入；`hint --stdin-hook agy` |
 | Magpie | 无 hook；`initialize.instructions` + Library `default` 指令集一次同步四端 |
 | WorkBuddy | 无 hooks 段；只依赖 bootstrap skill + 工具描述；权限未放行前 path-only 不可用 |
 

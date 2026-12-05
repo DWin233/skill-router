@@ -10,7 +10,10 @@
     "test:file": "node --test",
     "typecheck": "tsc --noEmit",
     "build:mcp": "bun build src/index.ts --target=node --format=esm --outfile dist/server.mjs",
+    "build:hosts": "bun run scripts/build-hosts.ts",
+    "build:exe": "bun build src/index.ts --compile --minify --outfile dist/skill-router.exe",
     "build": "bun run build:mcp",
+    "build:all": "bun run build && bun run build:hosts",
     "verify": "node --test && tsc --noEmit"
   },
   "devDependencies": {
