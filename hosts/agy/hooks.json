@@ -4,7 +4,7 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "node bin/server.mjs hint --stdin-hook agy",
+        "command": "node \"{{SKILL_ROUTER_REPO}}/src/index.ts\" hint --stdin-hook agy --config \"{{SKILL_ROUTER_CONFIG}}\"",
         "timeout": 10
       }
     ]

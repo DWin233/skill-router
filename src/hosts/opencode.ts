@@ -23,15 +23,15 @@ import {
   type ToolInputSchema,
 } from "../toolset.ts";
 
-function configPath(): string {
-  return (
-    process.env.SKILL_ROUTER_CONFIG?.trim() ||
-    fileURLToPath(new URL("./config.jsonc", import.meta.url))
-  );
+function configPath(): string | undefined {
+  return process.env.SKILL_ROUTER_CONFIG?.trim() || undefined;
 }
 
 function loadSkillText(): string {
-  return readFileSync(fileURLToPath(new URL("./skills/skill-router/SKILL.md", import.meta.url)), "utf8");
+  return readFileSync(
+    fileURLToPath(new URL("../../shared/skills/skill-router/SKILL.md", import.meta.url)),
+    "utf8",
+  );
 }
 
 /** Read the skill description from its frontmatter so it cannot drift. */

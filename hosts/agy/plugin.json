@@ -3,7 +3,7 @@
   "name": "skill-router",
   "displayName": "Skill Router",
   "version": "0.1.0-rc.1",
-  "description": "Path-only local skill router: a stdio MCP server, one bootstrap skill, and a first-turn hint hook.",
+  "description": "Path-only local skill router thin template; run scripts/install-hosts.ps1 to render it.",
   "logo": "assets/logo.svg",
   "keywords": ["skills", "skill-routing", "mcp", "matlab", "zotero"]
 }

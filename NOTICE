@@ -27,7 +27,11 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 -------------------------------------------------------------------------------
-Third-party software bundled into dist/server.mjs
+Third-party software used by skill-router
+
+These packages are loaded from node_modules when the daemon runs. They are
+bundled only into the optional self-contained dist/skill-router.exe produced by
+`bun run build:exe`.
 
 @modelcontextprotocol/server 2.4.0
 @modelcontextprotocol/core 2.4.0

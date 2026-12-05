@@ -2,13 +2,13 @@
   "mcpServers": {
     "router": {
       "command": "node",
-      "args": ["${PLUGIN_ROOT}/bin/server.mjs", "mcp"],
+      "args": ["{{SKILL_ROUTER_REPO}}/src/index.ts", "mcp"],
       "tools": {
         "search_skills": { "eager": true },
         "locate_skill": { "eager": true }
       },
       "env": {
-        "SKILL_ROUTER_CONFIG": "${PLUGIN_ROOT}/config.jsonc"
+        "SKILL_ROUTER_CONFIG": "{{SKILL_ROUTER_CONFIG}}"
       }
     }
   }
