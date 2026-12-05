@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -182,5 +183,51 @@ test("statusDaemon reports health totals and a stopped daemon", async () => {
     await closeServer(server, handler);
     restore();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function runWithoutConfig(args: string[], home: string, stateDir: string) {
+  return spawnSync(process.execPath, [path.join(ROOT, "src", "index.ts"), ...args], {
+    cwd: ROOT,
+    encoding: "utf8",
+    timeout: 30_000,
+    env: {
+      ...process.env,
+      HOME: home,
+      USERPROFILE: home,
+      SKILL_ROUTER_STATE_DIR: stateDir,
+      SKILL_ROUTER_CONFIG: "",
+      PLUGIN_DATA: "",
+    },
+  });
+}
+
+test("daemon status and stop work without a skill-router config", () => {
+  const home = makeStateDir("noconfig-home");
+  const stateDir = makeStateDir("noconfig-state");
+  try {
+    for (const sub of ["status", "stop"]) {
+      const result = runWithoutConfig(["daemon", sub], home, stateDir);
+      assert.equal(result.status, 0, `${sub}: ${result.stderr}`);
+      assert.deepEqual(JSON.parse(result.stdout), { running: false }, sub);
+    }
+
+    writeFileSync(
+      path.join(stateDir, "daemon.json"),
+      JSON.stringify(sampleState(1)),
+      "utf8",
+    );
+    const stale = runWithoutConfig(["daemon", "status"], home, stateDir);
+    assert.equal(stale.status, 0, stale.stderr);
+    assert.deepEqual(JSON.parse(stale.stdout), {
+      running: false,
+      pid: process.pid,
+      host: "127.0.0.1",
+      port: 1,
+      version: PKG.version,
+    });
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(stateDir, { recursive: true, force: true });
   }
 });

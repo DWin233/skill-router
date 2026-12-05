@@ -321,3 +321,94 @@ export async function statusDaemon(): Promise<DaemonStatus> {
     indexed: live.indexed,
   };
 }
+
+export interface DaemonCommandOptions {
+  /** Explicit `--config` path handed to a spawned `serve`; status/stop ignore it. */
+  configPath?: string;
+}
+
+function writeJson(value: unknown): void {
+  process.stdout.write(`${JSON.stringify(value)}\n`);
+}
+
+function takeOption(args: string[], names: string[]): string | undefined {
+  for (const name of names) {
+    const index = args.indexOf(name);
+    if (index < 0) continue;
+    const value = args[index + 1];
+    if (value === undefined || value.startsWith("-")) {
+      throw new Error(`${name} requires a value`);
+    }
+    args.splice(index, 2);
+    return value;
+  }
+  return undefined;
+}
+
+function parsePort(raw: string | undefined): number {
+  if (raw === undefined) return DEFAULT_PORT;
+  if (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > 65535) {
+    throw new Error("port must be an integer between 1 and 65535");
+  }
+  return Number(raw);
+}
+
+/** `daemon start` output: identity without the control token. */
+function publicDaemonState(state: DaemonState) {
+  return {
+    running: true,
+    pid: state.pid,
+    host: state.host,
+    port: state.port,
+    version: state.version,
+    startedAt: state.startedAt,
+  };
+}
+
+/**
+ * `skill-router daemon start|stop|status|restart`. Dispatched before config
+ * loading; only a spawned `serve` needs the config path.
+ */
+export async function runDaemonCommand(
+  argv: string[],
+  options: DaemonCommandOptions = {},
+): Promise<number> {
+  const args = [...argv];
+  const sub = args.shift();
+  if (sub !== "start" && sub !== "stop" && sub !== "status" && sub !== "restart") {
+    throw new Error("daemon requires a subcommand: start, stop, status, restart");
+  }
+
+  const host = takeOption(args, ["--host"]) ?? DEFAULT_HOST;
+  const port = parsePort(takeOption(args, ["--port"]));
+
+  if (sub === "status") {
+    writeJson(await statusDaemon());
+    return 0;
+  }
+
+  if (sub === "stop") {
+    const state = readDaemonState();
+    if (state === null) {
+      writeJson({ running: false });
+      return 0;
+    }
+    await stopDaemon(state);
+    if (!(await waitForDaemonStop(state))) throw new Error("daemon did not stop");
+    removeDaemonState(state.pid);
+    writeJson({ running: false });
+    return 0;
+  }
+
+  if (sub === "restart") {
+    const state = readDaemonState();
+    if (state !== null) {
+      await stopDaemon(state);
+      if (!(await waitForDaemonStop(state))) throw new Error("daemon did not stop");
+      removeDaemonState(state.pid);
+    }
+  }
+
+  writeJson(publicDaemonState(await startDaemon({ host, port, configPath: options.configPath })));
+  return 0;
+}

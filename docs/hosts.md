@@ -1,5 +1,74 @@
 # 宿主集成
 
+skill-router 有两种接入方式：推荐的本地 HTTP MCP daemon，以及冻结的 rc.1 自包含插件包。daemon 由 Node.js 26 直接运行 `src/index.ts`，不需要构建；`hosts/*` 和 `dist/hosts/*` 保留为无法使用 HTTP MCP 或需要回滚时的 fallback。
+
+## HTTP MCP daemon（推荐）
+
+daemon 默认监听 `http://127.0.0.1:47321`，MCP 端点是 `/mcp`，健康检查是 `/health`。先启动 daemon 并安装 bootstrap skill：
+
+```powershell
+node src/index.ts daemon start --config C:\Users\<you>\.config\skill-router\config.jsonc
+node src/index.ts daemon status
+node src/index.ts install-skill --host all
+```
+
+然后用各宿主的远程 MCP 配置连接。字段名以宿主当前版本为准。
+
+### Codex
+
+`~/.codex/config.toml`：
+
+```toml
+[mcp_servers.skill-router]
+url = "http://127.0.0.1:47321/mcp"
+```
+
+### Agy
+
+`~/.gemini/config/mcp_config.json`（或宿主当前使用的 MCP 配置文件）：
+
+```jsonc
+{
+  "mcpServers": {
+    "skill-router": {
+      "serverUrl": "http://127.0.0.1:47321/mcp"
+    }
+  }
+}
+```
+
+Agy headless / 非交互会话不会继承交互式 MCP 授权。需要给主 Agent 或 subagent 授予 MCP 权限（`inheritMcp` / `EnableMCPTools`），否则工具调用会被拒绝；也可以由父 Agent 把下游技能路径直接写进 prompt。
+
+### OpenCode
+
+`opencode.json`：
+
+```jsonc
+{
+  "mcp": {
+    "skill-router": {
+      "type": "remote",
+      "url": "http://127.0.0.1:47321/mcp",
+      "enabled": true
+    }
+  }
+}
+```
+
+验证：
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:47321/health
+```
+
+`/health` 返回 `ok`、`service`、`version`、`pid`、`indexed`、`entries`。宿主侧调用 `search_skills` 应返回绝对路径。
+
+daemon 默认只绑定 `127.0.0.1`，Host/Origin 校验只允许 localhost 类来源；`/control/stop` 需要 `daemon.json` 中的 Bearer token。不要把端口暴露到局域网。
+
+## 冻结的 rc.1 插件包（fallback）
+
+以下插件包与 daemon 是两条独立路径：daemon 不读取它们，也不需要 `npm run build` / `npm run build:hosts`。
+
 skill-router 提供三端自包含插件包和一个本地 Codex marketplace。每个 `hosts/<name>` 目录和 `dist/hosts/<name>` 都带同一份配置、一个 `skill-router` bootstrap skill 和打包后的 server/plugin；OpenCode 版本在进程内直接嵌入 catalog，不启动 MCP 子进程。
 
 这些包都不会把中央技能库注册为宿主原生 skills root，构建过程也不会修改任何宿主配置。
