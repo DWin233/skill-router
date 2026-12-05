@@ -1,3 +1,4 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
@@ -12,6 +13,7 @@ import {
 } from "@modelcontextprotocol/server";
 import pkg from "../../package.json" with { type: "json" };
 import type { Catalog } from "../core/catalog.ts";
+import { removeDaemonState, writeDaemonState, type DaemonState } from "./daemon.ts";
 import { buildServer } from "./mcp.ts";
 
 const DEFAULT_HOST = "127.0.0.1";
@@ -26,6 +28,10 @@ export interface HttpServerOptions {
   host?: string;
   /** TCP port. Defaults to `47321`; `0` lets the OS choose (tests only). */
   port?: number;
+  /** Bearer token accepted by `POST /control/stop`. */
+  controlToken?: string;
+  /** Called once after a successful control stop, after the 202 response. */
+  onStop?: () => void;
 }
 
 export interface HttpListenInfo {
@@ -163,6 +169,22 @@ interface RequestDeps {
   catalog: Catalog;
   mcp: McpHttpHandler;
   fallbackOrigin: string;
+  controlToken?: string;
+  onStop?: () => void;
+}
+
+/** Parse `Authorization: Bearer <token>` (scheme is case-insensitive). */
+function bearerToken(value: string | null): string | null {
+  if (value === null) return null;
+  const match = /^Bearer\s+(.+)$/i.exec(value.trim());
+  return match?.[1] ?? null;
+}
+
+/** Hash before comparing so the timing does not depend on input length. */
+function constantTimeEqual(a: string, b: string): boolean {
+  const left = createHash("sha256").update(a).digest();
+  const right = createHash("sha256").update(b).digest();
+  return timingSafeEqual(left, right);
 }
 
 async function handleRequest(
@@ -205,6 +227,35 @@ async function handleRequest(
     return;
   }
 
+  if (url.pathname === "/control/stop") {
+    if (request.method !== "POST") {
+      res.setHeader("allow", "POST");
+      sendText(res, 405, "method not allowed");
+      return;
+    }
+    const presented = bearerToken(request.headers.get("authorization"));
+    if (
+      deps.controlToken === undefined ||
+      deps.controlToken.length === 0 ||
+      presented === null ||
+      !constantTimeEqual(presented, deps.controlToken)
+    ) {
+      sendText(res, 401, "unauthorized");
+      return;
+    }
+    sendText(res, 202, "stopping");
+    setImmediate(() => {
+      try {
+        deps.onStop?.();
+      } catch (error) {
+        process.stderr.write(
+          `[skill-router] control stop failed: ${error instanceof Error ? error.message : String(error)}\n`,
+        );
+      }
+    });
+    return;
+  }
+
   if (url.pathname === "/mcp") {
     if (request.method !== "POST" && request.method !== "GET" && request.method !== "DELETE") {
       sendText(res, 404, "not found");
@@ -239,6 +290,8 @@ export function createHttpServer(catalog: Catalog, options: HttpServerOptions = 
     catalog,
     mcp,
     fallbackOrigin: `http://${formatHostForUrl(host)}:${port}`,
+    controlToken: options.controlToken,
+    onStop: options.onStop,
   };
 
   const server = createServer((req, res) => {
@@ -273,31 +326,65 @@ export function createHttpServer(catalog: Catalog, options: HttpServerOptions = 
 }
 
 /**
- * Start the HTTP endpoint, log the URL to stderr, and keep serving until
- * SIGINT/SIGTERM. Shutdown closes the MCP handler and the HTTP server.
+ * Start the HTTP endpoint, write `daemon.json`, and keep serving until
+ * SIGINT/SIGTERM or a successful `/control/stop`. Shutdown closes the MCP
+ * handler and the HTTP server, then removes its own state file.
  */
 export async function runHttp(catalog: Catalog, options: HttpServerOptions = {}): Promise<void> {
-  const { server, handler, listen } = createHttpServer(catalog, options);
-  const { host, port } = await listen();
-  process.stderr.write(`skill-router listening on http://${formatHostForUrl(host)}:${port}/mcp\n`);
+  const token = options.controlToken ?? randomBytes(32).toString("hex");
+  let requestStop: (() => void) | undefined;
+  const controlStop = new Promise<void>((resolve) => {
+    requestStop = resolve;
+  });
 
-  await new Promise<void>((resolve) => {
-    let settled = false;
-    const finish = (): void => {
-      if (settled) return;
-      settled = true;
-      process.off("SIGINT", finish);
-      process.off("SIGTERM", finish);
-      resolve();
+  const { server, handler, listen } = createHttpServer(catalog, {
+    ...options,
+    controlToken: token,
+    onStop: () => requestStop?.(),
+  });
+
+  let listening = false;
+  let stateWritten = false;
+  try {
+    const { host, port } = await listen();
+    listening = true;
+
+    const state: DaemonState = {
+      pid: process.pid,
+      host,
+      port,
+      token,
+      version: pkg.version,
+      startedAt: new Date().toISOString(),
     };
-    process.once("SIGINT", finish);
-    process.once("SIGTERM", finish);
-  });
+    writeDaemonState(state);
+    stateWritten = true;
+    process.stderr.write(`skill-router listening on http://${formatHostForUrl(host)}:${port}/mcp\n`);
 
-  const closed = new Promise<void>((resolve, reject) => {
-    server.close((error) => (error ? reject(error) : resolve()));
-  });
-  server.closeIdleConnections();
-  await handler.close();
-  await closed;
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = (): void => {
+        if (settled) return;
+        settled = true;
+        process.off("SIGINT", finish);
+        process.off("SIGTERM", finish);
+        resolve();
+      };
+      process.once("SIGINT", finish);
+      process.once("SIGTERM", finish);
+      void controlStop.then(finish);
+    });
+  } finally {
+    if (listening) {
+      const closed = new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      });
+      server.closeIdleConnections();
+      await handler.close();
+      await closed;
+    } else {
+      await handler.close();
+    }
+    if (stateWritten) removeDaemonState(process.pid);
+  }
 }

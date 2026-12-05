@@ -7,6 +7,33 @@ import { runMcp } from "./adapters/mcp.ts";
 /** Bundled config copied next to `bin/`; used only to seed `${PLUGIN_DATA}`. */
 const TEMPLATE_CONFIG_PATH = fileURLToPath(new URL("../config.jsonc", import.meta.url));
 
+/** Removes a value-taking flag from argv and returns its value. */
+function takeOption(args: string[], name: string): string | undefined {
+  const index = args.indexOf(name);
+  if (index < 0) return undefined;
+  const value = args[index + 1];
+  if (value === undefined || value.startsWith("-")) {
+    throw new Error(`${name} requires a value`);
+  }
+  args.splice(index, 2);
+  return value;
+}
+
+/** `serve` keeps `--host`/`--port` parsing here so the stdio path never loads http.ts. */
+function parseServeOptions(argv: string[]): { host: string; port: number } {
+  const args = [...argv];
+  const host = takeOption(args, "--host") ?? "127.0.0.1";
+  const portRaw = takeOption(args, "--port");
+  let port = 47321;
+  if (portRaw !== undefined) {
+    if (!/^\d+$/.test(portRaw) || Number(portRaw) < 1 || Number(portRaw) > 65535) {
+      throw new Error("port must be an integer between 1 and 65535");
+    }
+    port = Number(portRaw);
+  }
+  return { host, port };
+}
+
 async function main(): Promise<void> {
   const args = [...process.argv.slice(2)];
   const hookMode = isHookInvocation(args);
@@ -19,6 +46,12 @@ async function main(): Promise<void> {
   }
   const config = loadConfig(configPath, process.env, TEMPLATE_CONFIG_PATH);
   const catalog = new Catalog(config);
+  if (args[0] === "serve") {
+    const { host, port } = parseServeOptions(args.slice(1));
+    const { runHttp } = await import("./adapters/http.ts");
+    await runHttp(catalog, { host, port });
+    return;
+  }
   if (args.length === 0 || args[0] === "mcp") {
     await runMcp(catalog);
     return;
