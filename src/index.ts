@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { loadConfig, ConfigError } from "./core/config.ts";
 import { Catalog } from "./core/catalog.ts";
@@ -6,8 +7,13 @@ import { runDaemonCommand } from "./adapters/daemon.ts";
 import { runInstallSkillCommand } from "./adapters/install-skill.ts";
 import { runMcp } from "./adapters/mcp.ts";
 
-/** Bundled config copied next to `bin/`; used only to seed `${PLUGIN_DATA}`. */
-const TEMPLATE_CONFIG_PATH = fileURLToPath(new URL("../config.jsonc", import.meta.url));
+/**
+ * Host bundles carry `config.jsonc` next to `bin/`; the source checkout uses
+ * `hosts/config.template.jsonc`. Only the first existing path is a seed template.
+ */
+const BUNDLED_TEMPLATE = fileURLToPath(new URL("../config.jsonc", import.meta.url));
+const SOURCE_TEMPLATE = fileURLToPath(new URL("../hosts/config.template.jsonc", import.meta.url));
+const TEMPLATE_CONFIG_PATH = existsSync(BUNDLED_TEMPLATE) ? BUNDLED_TEMPLATE : SOURCE_TEMPLATE;
 
 /** Removes a value-taking flag from argv and returns its value. */
 function takeOption(args: string[], name: string): string | undefined {
