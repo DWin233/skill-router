@@ -2596,7 +2596,7 @@ var LOCATE_INPUT_SCHEMA = {
 };
 var SEARCH_TOOL = {
   name: "search_skills",
-  description: "Search local skills for specialized workflows when the task may need a skill not already in context. Returns id, summary, absolute SKILL.md path, domain, and size; read the returned path natively. For a known skill id, use locate_skill instead.",
+  description: "Search local skills when a task may need a specialized skill not already in context. Returns id, summary, path, domain, and size; read it natively. For a known id, use locate_skill. If a loaded SKILL.md names another skill, strip `namespace:`/leading `/`/`@`, then use locate_skill or search_skills.",
   inputSchema: SEARCH_INPUT_SCHEMA,
   annotations: TOOL_ANNOTATIONS
 };
@@ -27310,7 +27310,7 @@ var package_default = {
 var SERVER_VERSION = package_default.version;
 var MAX_LINE = 1024 * 1024;
 var MAX_INFLIGHT = 32;
-var INSTRUCTIONS = "Use search_skills when a task may need a local specialized skill; read the returned SKILL.md path natively. Do not ask the router for file contents.";
+var INSTRUCTIONS = "Load and follow the `skill-router` skill when available; otherwise use `search_skills` and `locate_skill`.";
 
 class Semaphore {
   available;

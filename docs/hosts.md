@@ -14,7 +14,7 @@ npm run build:hosts
 
 ```text
 hosts/codex/                  plugin.json + mcp.json + hooks/ + bin/server.mjs + config.jsonc + skills/
-hosts/agy/                    plugin.json + mcp_config.json + hooks.json + rules/ + bin/server.mjs + config.jsonc + skills/
+hosts/agy/                    plugin.json + mcp_config.json + hooks.json + bin/server.mjs + config.jsonc + skills/
 hosts/opencode/               package.json + plugin.js + config.jsonc + skills/
 dist/hosts/codex/             自包含副本
 dist/hosts/agy/               自包含副本
@@ -61,7 +61,7 @@ agy plugin install https://github.com/DWin233/skill-router/tree/main/hosts/agy
 - 不要使用 `--add-dir`，也不要把中央库写进 `~/.gemini/config/skills.json`。
 - 重新构建后重新执行 `agy plugin install`。
 
-插件同时提供 `/skill-router` bootstrap skill、`PreInvocation` 首轮提示 hook 和 `AGENTS.md` 规则。
+插件同时提供 `/skill-router` bootstrap skill 和 `PreInvocation` 首轮提示 hook；不再附带 always-on rules，触发由 skill description、eager tool descriptions、MCP instructions 和首轮 hint 负责。
 
 ## OpenCode
 

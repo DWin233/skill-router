@@ -459,7 +459,7 @@ JSONC 解析自实现：字符串感知剥离 `//`、`/* */`、尾逗号；不�
 [
   {
     "name": "search_skills",
-    "description": "Search local skills for specialized workflows when the task may need a skill not already in context. Returns id, summary, absolute SKILL.md path, domain, and size; read the returned path natively. For a known skill id, use locate_skill instead.",
+    "description": "Search local skills when a task may need a specialized skill not already in context. Returns id, summary, path, domain, and size; read it natively. For a known id, use locate_skill. If a loaded SKILL.md names another skill, strip `namespace:`/leading `/`/`@`, then use locate_skill or search_skills.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -492,7 +492,7 @@ JSONC 解析自实现：字符串感知剥离 `//`、`/* */`、尾逗号；不�
 
 - 成功：`{ content: [{ type: "text", text: "<compact JSON>" }] }`；不启用 `structuredContent`。
 - `initialize` 返回：`{ protocolVersion, capabilities: { tools: { listChanged: false } }, serverInfo: { name, version }, instructions }`。
-  - `instructions` ≤ 200 chars：`Use search_skills when a task may need a local specialized skill; read the returned SKILL.md path natively. Do not ask the router for file contents.`
+  - `instructions` ≤ 200 chars：``Load and follow the `skill-router` skill when available; otherwise use `search_skills` and `locate_skill`.``
   - Magpie Library 的 `default` 指令集可一次同步四端；这是无 hook 宿主的主要触发层。
 - 业务错误：`{ content: [{type:"text",text:"<JSON 错误体>"}], isError: true }`；错误码：
   `SKILL_NOT_FOUND` / `INVALID_ID` / `INVALID_QUERY` / `CONFIG_ERROR` / `INTERNAL_ERROR`。
@@ -691,7 +691,7 @@ Measure-Command { node dist\server.mjs status --json | Out-Null }
 16. `shared/skills/skill-router/SKILL.md`（bootstrap skill）
 17. `scripts/build-hosts.ts` + 三端清单
 18. Codex 包（portable `plugin.json` + `mcp.json` + `skills/` + `bin/server.mjs`）
-19. Agy 包（native `plugin.json` + `mcp_config.json` + `skills/` + `rules/`）
+19. Agy 包（native `plugin.json` + `mcp_config.json` + `skills/`）
 20. OpenCode 包（`Plugin.define` + `ctx.tool.transform` + `ctx.skill.transform`；API 先原型验证）
 21. 触发 hook：Codex `UserPromptSubmit`（stdin JSON）、Agy `PreInvocation`（stdin JSON/`injectSteps`）、OpenCode `session.hook("prompt")`；统一 `hint --stdin-hook`，禁止 `"$PROMPT"`
 
@@ -711,7 +711,7 @@ Measure-Command { node dist\server.mjs status --json | Out-Null }
 | 宿主 | 同包 MCP + skill | 机制 | 安装/校验 |
 | --- | --- | --- | --- |
 | **Codex** | ✅ | 根 `plugin.json`（portable）+ `mcp.json`（`mcpServers`）+ `skills/` | 个人 marketplace + `codex plugin add` |
-| **Agy** | ✅ | 原生 `plugin.json` + `mcp_config.json` + `skills/` + `rules/` | `agy plugin validate --strict` + `agy plugin install` |
+| **Agy** | ✅ | 原生 `plugin.json` + `mcp_config.json` + `skills/` | `agy plugin validate --strict` + `agy plugin install` |
 | **OpenCode V2** | ✅ | 默认导出 `{id, setup}` + `ctx.tool.transform` + `ctx.skill.transform`（`Plugin.define` 只是恒等包装） | 本地包目录直接加入 `plugins`（无需 `bun link`） |
 
 ### 13.2 包布局
@@ -731,8 +731,7 @@ hosts/agy/                       # 自包含安装源，可直接从 GitHub tag 
 ├─ hooks.json           # PreInvocation（cwd=plugin root，用相对 bin/server.mjs，不传 --config）
 ├─ config.jsonc         # 仅首次运行种子模板，复制到 ${PLUGIN_DATA}/config.jsonc
 ├─ bin/server.mjs
-├─ skills/skill-router/SKILL.md
-└─ rules/AGENTS.md
+└─ skills/skill-router/SKILL.md
 
 hosts/opencode/                  # 自包含安装源
 ├─ package.json         # name:"skill-router"，exports["."] -> ./plugin.js
@@ -784,11 +783,15 @@ description: Discover and route to 230+ local domain skills not already in conte
 
 # Skill Router
 
-1. Call `search_skills` with the task's keywords (Chinese or English). For a known id, call `locate_skill` instead.
-2. Read the returned `path` with your native read tool.
-3. For side files, read the links inside `SKILL.md`; `locate_skill` gives `topLevelDirs`. Do not recursively glob `**/*`.
-4. Do not ask the router for file contents; it only returns locations.
-5. If unsure, call `search_skills("")` for a domain overview.
+For side files, read the links inside `SKILL.md`; `locate_skill` gives `topLevelDirs`. Do not recursively glob `**/*`. If unsure, call `search_skills("")` for a domain overview.
+
+## Skill chaining
+
+`skill-router` only returns paths; it does not execute skills, and hosts may not expose a `Skill` tool. After reading a `SKILL.md`, scan its Routing / When NOT to Use / Workflow / REQUIRED sections for other skill ids:
+
+- `use X instead` is a route: switch to X only when the task matches.
+- `before` / `after` / `requires` is a dependency: load X when that phase starts, not upfront.
+- `manualOnly` skills are not auto-invoked. A subagent needs MCP access or the path passed by its parent.
 ```
 
 要点：

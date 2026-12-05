@@ -65,7 +65,7 @@ docs/           使用、配置、宿主、协议、开发文档
 ### Hosts
 
 - `hosts/codex`：自包含 Codex plugin（manifest、hooks、`bin/server.mjs`、config、skill）
-- `hosts/agy`：自包含 Agy plugin（`mcp_config.json`、hooks/rules、`bin/server.mjs`、config、skill）
+- `hosts/agy`：自包含 Agy plugin（`mcp_config.json`、`hooks.json`、`bin/server.mjs`、config、skill）
 - `hosts/opencode`：自包含进程内插件（`plugin.js`、config、skill），直接注册两个工具和 bootstrap skill
 - `hosts/codex-marketplace`：构建时从 `dist/hosts/codex` 生成的本地 marketplace 包装
 

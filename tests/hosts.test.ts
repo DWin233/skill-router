@@ -244,7 +244,7 @@ test("codex marketplace keeps the plugin copy inside its own root", { skip: buil
   assert.deepEqual(listDir(path.join(pluginDir, "skills")), ["skill-router"]);
 });
 
-test("agy package carries the native manifest, MCP config, hooks, and rules", { skip: buildSkip }, () => {
+test("agy package carries the native manifest, MCP config, and hooks", { skip: buildSkip }, () => {
   const dir = path.join(HOSTS, "agy");
   const manifest = readJson(path.join(dir, "plugin.json"));
   assert.equal(manifest.$schema, "https://antigravity.google/schemas/v1/plugin.json");
@@ -269,7 +269,6 @@ test("agy package carries the native manifest, MCP config, hooks, and rules", { 
   assert.equal(handlers[0].command.includes("--config"), false);
   assert.match(handlers[0].command, /bin\/server\.mjs/);
   assert.equal(handlers[0].command.includes("${PLUGIN_ROOT}"), false);
-  assert.ok(fs.existsSync(path.join(dir, "rules", "AGENTS.md")));
 });
 
 test("opencode package exports a bundled plugin with no external imports", { skip: buildSkip }, () => {
