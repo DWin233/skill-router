@@ -59,6 +59,10 @@ export function daemonStateFile(): string {
   return path.join(daemonStateDir(), "daemon.json");
 }
 
+export function daemonLogFile(): string {
+  return path.join(daemonStateDir(), "daemon.log");
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -249,11 +253,20 @@ export async function startDaemon(options: DaemonStartOptions = {}): Promise<Dae
   if (options.configPath !== undefined) args.push("--config", options.configPath);
   args.push("--host", host, "--port", String(port));
 
-  const child = spawn(process.execPath, args, {
-    detached: true,
-    stdio: "ignore",
-    windowsHide: true,
-  });
+  const logFile = daemonLogFile();
+  fs.mkdirSync(path.dirname(logFile), { recursive: true });
+  const logFd = fs.openSync(logFile, "a");
+
+  let child;
+  try {
+    child = spawn(process.execPath, args, {
+      detached: true,
+      stdio: ["ignore", logFd, logFd],
+      windowsHide: true,
+    });
+  } finally {
+    fs.closeSync(logFd);
+  }
   let spawnError: Error | undefined;
   let exitCode: number | null = null;
   child.once("error", (error) => {

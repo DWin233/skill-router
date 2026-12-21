@@ -28,28 +28,33 @@ if (-not $NodePath) {
 }
 
 $taskName = 'skill-router-daemon'
-$arguments = @(
-    "`"$entry`""
-    'serve'
-    '--config'
-    "`"$Config`""
-    '--host'
-    '127.0.0.1'
-    '--port'
-    '47321'
-) -join ' '
+$argumentList = @('src\index.ts', 'daemon', 'start')
+if ($PSBoundParameters.ContainsKey('Config')) {
+    $argumentList = @('src\index.ts', '--config', "`"$Config`"", 'daemon', 'start')
+}
+$arguments = $argumentList -join ' '
 
 $action = New-ScheduledTaskAction `
     -Execute $NodePath `
     -Argument $arguments `
     -WorkingDirectory $repoRoot
 $trigger = New-ScheduledTaskTrigger -AtLogOn
+$repeatHelper = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
+$trigger.Repetition = $repeatHelper.Repetition
 $settings = New-ScheduledTaskSettingsSet `
     -StartWhenAvailable `
     -AllowStartIfOnBatteries `
     -DontStopIfGoingOnBatteries `
-    -RestartCount 3 `
-    -RestartInterval (New-TimeSpan -Minutes 1)
+    -ExecutionTimeLimit ([TimeSpan]::Zero) `
+    -MultipleInstances IgnoreNew
+
+# S4U (Service for User): runs the daemon launcher in the non-interactive session 0
+# under the current user's identity, so no console window is ever shown and
+# the task works whether the user is logged on or not. No password is stored.
+$principal = New-ScheduledTaskPrincipal `
+    -UserId (whoami) `
+    -LogonType S4U `
+    -RunLevel Limited
 
 try {
     Register-ScheduledTask `
@@ -57,8 +62,8 @@ try {
         -Action $action `
         -Trigger $trigger `
         -Settings $settings `
+        -Principal $principal `
         -Description 'skill-router local HTTP MCP daemon' `
-        -RunLevel Limited `
         -Force `
         -ErrorAction Stop | Out-Null
 } catch {
