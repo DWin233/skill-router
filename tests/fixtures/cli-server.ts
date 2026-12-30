@@ -47,7 +47,7 @@ const fake = {
         {
           id: "demo",
           name: "demo",
-          summary: "demo summary",
+          description: "demo summary",
           path: "C:/skills/demo/SKILL.md",
           domain: "general",
           sizeBytes: 10,
@@ -133,14 +133,12 @@ const fake = {
 const config: Config = {
   roots: rootsFromEnv() ?? defaultRoots,
   exclude: [],
-  search: { defaultLimit: 5, maxLimit: 15, maxSummaryChars: 240, minScore: 1.5 },
+  search: { defaultLimit: 5, maxLimit: 15, minScore: 1.5 },
   index: {
     bodyPrefixChars: 2048,
     maxPrefixLines: 40,
     maxHeadings: 6,
     maxTriggerClauses: 12,
-    maxDescriptionChars: 2400,
-    locateDescriptionChars: 2400,
   },
   rules: {},
   aliases: [],

@@ -444,11 +444,6 @@ function parseSearch(value: unknown): SearchConfig {
       integer: true,
     }),
     maxLimit,
-    maxSummaryChars: readNumber(source, "maxSummaryChars", "config.search", 240, {
-      min: 1,
-      max: 100_000,
-      integer: true,
-    }),
     minScore: readNumber(source, "minScore", "config.search", 1.5, {
       min: 0,
       max: 1_000_000_000,
@@ -479,18 +474,6 @@ function parseIndex(value: unknown): IndexConfig {
       max: 10_000,
       integer: true,
     }),
-    maxDescriptionChars: readNumber(source, "maxDescriptionChars", "config.index", 2400, {
-      min: 0,
-      max: 1_000_000,
-      integer: true,
-    }),
-    locateDescriptionChars: readNumber(
-      source,
-      "locateDescriptionChars",
-      "config.index",
-      2400,
-      { min: 0, max: 1_000_000, integer: true },
-    ),
   };
 }
 

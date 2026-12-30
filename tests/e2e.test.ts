@@ -215,6 +215,8 @@ test(
       const searchPayload = JSON.parse(searchResponse.result.content[0].text);
       assert.ok(searchPayload.results.length >= 1);
       assert.equal(searchPayload.results[0].id, "alpha-tool");
+      assert.equal(searchPayload.results[0].description, ALPHA_DESCRIPTION);
+      assert.equal("summary" in searchPayload.results[0], false);
       assert.equal(
         path.resolve(searchPayload.results[0].path),
         path.join(libDir, "alpha-tool", "SKILL.md"),
@@ -243,7 +245,15 @@ test(
       });
       const long = JSON.parse(locateLong.result.content[0].text);
       assert.ok(long.description.length > 240, "long description was truncated too early");
-      assert.ok(long.description.length <= 2400);
+      assert.equal(long.description, LONG_DESCRIPTION.trim());
+
+      const searchLong = await client.request("tools/call", {
+        name: "search_skills",
+        arguments: { query: "@long-desc-skill" },
+      });
+      const searchLongPayload = JSON.parse(searchLong.result.content[0].text);
+      assert.equal(searchLongPayload.results[0].id, "long-desc-skill");
+      assert.equal(searchLongPayload.results[0].description, LONG_DESCRIPTION.trim());
 
       const locateManual = await client.request("tools/call", {
         name: "locate_skill",
@@ -324,6 +334,8 @@ test(
     assert.equal(searchRun.status, 0, `search failed: ${searchRun.stderr}`);
     const search = JSON.parse(searchRun.stdout.trim());
     assert.equal(search.results[0].id, "alpha-tool");
+    assert.equal(search.results[0].description, ALPHA_DESCRIPTION);
+    assert.equal("summary" in search.results[0], false);
     assert.equal(
       path.resolve(search.results[0].path),
       path.join(libDir, "alpha-tool", "SKILL.md"),

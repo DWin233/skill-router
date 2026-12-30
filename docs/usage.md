@@ -70,8 +70,9 @@ node src/index.ts search "" -k 10
 
 - `-k` / `--limit`：正整数；实际返回数还会受 `search.maxLimit`（默认 15）限制。
 - `--root`：只搜索指定 label 的根目录。
+- `description` 返回完整 frontmatter description（空白规范化），不再有 240 字摘要；完整序列化响应受预算限制（`limit <= 5` 时 ≤ 4,000 chars，`limit > 5` 时 ≤ 8,000 chars），超预算时可能截断最长 description 或丢弃末尾结果。
 - 空查询（`""` 或 `"*"`）返回领域分组（`domains`），用于浏览索引概况。
-- 文本输出每条两行：`score  id  summary` 与缩进的 `path`。
+- 文本输出每条两行：`score  id  description` 与缩进的 `path`；`--json` 输出同一响应的 JSON（字段为 `description`）。
 
 ### locate
 
@@ -79,7 +80,7 @@ node src/index.ts search "" -k 10
 node src/index.ts locate zotero-suite --json
 ```
 
-返回 `id`、`name`、`version`、完整 `description`、`path`、`baseDir`、符号链接情况下的 `realPath` / `realBaseDir`、`sizeBytes`、`topLevelDirs`（单层 `readdir`）、`domain`、`manualOnly`、`root`。
+返回 `id`、`name`、`version`、完整 `description`（不截断）、`path`、`baseDir`、符号链接情况下的 `realPath` / `realBaseDir`、`sizeBytes`、`topLevelDirs`（单层 `readdir`）、`domain`、`manualOnly`、`root`。
 
 被 `exclude` 排除的技能仍可通过 `locate` 解析；普通搜索和领域分组不会返回它们。
 
@@ -119,7 +120,7 @@ node src/index.ts hint "今天天气怎么样"
 node src/index.ts hint "帮我给文献批量打标签" --json
 ```
 
-双门控：`score >= hint.minScore`（默认 4.0）且 `coverage >= hint.minCoverage`（默认 0.5）。最多返回 2 条（`hint.limit` 运行时上限为 2），摘要最长 80 字。无命中时不输出，退出码 0。
+双门控：`score >= hint.minScore`（默认 4.0）且 `coverage >= hint.minCoverage`（默认 0.5）。最多返回 2 条（`hint.limit` 运行时上限为 2）；`summary` 是 hint 行的短摘要，最长 `hint.maxSummaryChars`（默认 80 字），不是 search 结果的完整 `description`。无命中时不输出，退出码 0。
 
 早退发生在扫描之前：文本短于 `hint.minQueryChars`（默认 8）、以 `/` 开头的命令、纯寒暄或确认，直接返回。
 
@@ -168,11 +169,12 @@ node src/index.ts mcp --config C:\Users\<you>\.config\skill-router\config.jsonc
 连接后模型应：
 
 1. 在任务可能需要本地专门技能时调用 `search_skills`
-2. 从返回结果中选择技能，拿到绝对 `path`
+2. 从返回结果的 `description` 判断技能是否适用，拿到绝对 `path`
 3. 用宿主自己的 read 工具打开 `SKILL.md`
 4. 已知 id 时改用 `locate_skill`
+5. 本对话已经发现该技能（已知 id/description/path，或已加载其 `SKILL.md` 正文）后，后续直接复用，不再为同一技能调用 `search_skills`；只有在对话中没有相关技能或不确定技能是否存在时才重新搜索
 
-`initialize` 的 `instructions` 是短指针：优先加载 `skill-router` bootstrap skill，否则直接使用两个工具。工具带 `readOnlyHint`、`idempotentHint`、`destructiveHint: false`、`openWorldHint: false` 注解。
+`initialize` 的 `instructions` 是短指针：优先加载 `skill-router` bootstrap skill，否则直接使用两个工具。工具带 `readOnlyHint`、`idempotentHint`、`destructiveHint: false`、`openWorldHint: false` 注解。复用规则写在 `search_skills` 的工具 description 和 bootstrap skill 正文中；复用只依赖当前对话上下文，上下文压缩或新会话后回退到 `search_skills` / `locate_skill`。
 
 服务端同时支持 legacy `<= 2025-11-25` 和现代 `2026-07-28`，每条连接固定一种协议代际。OpenCode 的 `protocol` 可设为 `auto`（默认探测现代协议后回退）、`legacy` 或 `2026-07-28`。细节见 [MCP 协议与工具契约](protocol.md)。
 

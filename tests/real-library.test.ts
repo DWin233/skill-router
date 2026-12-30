@@ -62,14 +62,12 @@ const config: Config = {
     },
   ],
   exclude: EXCLUDE,
-  search: { defaultLimit: 5, maxLimit: 15, maxSummaryChars: 240, minScore: 1.5 },
+  search: { defaultLimit: 5, maxLimit: 15, minScore: 1.5 },
   index: {
     bodyPrefixChars: 2048,
     maxPrefixLines: 40,
     maxHeadings: 6,
     maxTriggerClauses: 12,
-    maxDescriptionChars: 2400,
-    locateDescriptionChars: 2400,
   },
   rules: {
     "zotero-suite": ["zotero", "文献", "论文", "mineru", "笔记", "标签"],
@@ -103,7 +101,7 @@ const catalog = new Catalog(config);
 const SEARCH_HIT_KEYS = new Set([
   "id",
   "name",
-  "summary",
+  "description",
   "path",
   "realPath",
   "domain",
@@ -236,7 +234,7 @@ test(
 );
 
 test(
-  "locate returns a bounded description and single-level topLevelDirs",
+  "locate returns a non-empty description and single-level topLevelDirs",
   { skip },
   async () => {
     let id: string | undefined = hasSkill("zotero-suite") ? "zotero-suite" : undefined;
@@ -247,8 +245,7 @@ test(
     assert.ok(id, "library exposes at least one searchable skill");
 
     const location = await catalog.locate(id);
-    assert.ok(location.description.length <= config.index.locateDescriptionChars);
-    assert.ok(location.description.length <= 2400);
+    assert.ok(location.description.length > 0);
     for (const entry of location.topLevelDirs) {
       assert.equal(entry.includes("/"), false, `topLevelDirs must not be paths: ${entry}`);
       assert.equal(entry.includes("\\"), false, `topLevelDirs must not be paths: ${entry}`);

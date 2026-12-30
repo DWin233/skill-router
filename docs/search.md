@@ -10,7 +10,7 @@
 - `SKILL.md` 超过 `limits.maxSkillBytes`（默认 128 KB）或 frontmatter 超过 `limits.maxFrontmatterBytes`（默认 8 KB）会被跳过并产生 diagnostic。
 - 只读取 frontmatter + 正文前缀：`index.bodyPrefixChars`（默认 2048）和 `index.maxPrefixLines`（默认 40）。
 - 从正文前缀提取 H1/H2 标题（`index.maxHeadings`，默认 6）和触发子句（`index.maxTriggerClauses`，默认 12）。
-- description 进入索引时受 `index.maxDescriptionChars`（默认 2400）限制；`locate` 返回时受 `index.locateDescriptionChars` 限制。
+- description 完整进入索引（只做空白规范化），不按字段长度截断；`locate` 也返回完整 description。自然边界是 frontmatter ≤ 8 KiB 和索引期每字段 150 token 上限。
 - 不索引完整正文，不读取 `references/`、`scripts/`、`assets/`。
 
 ## 字段与权重
@@ -70,7 +70,7 @@
     {
       "id": "zotero-suite",
       "name": "zotero-suite",
-      "summary": "...",
+      "description": "...",
       "path": "C:/.../zotero-suite/SKILL.md",
       "domain": "general",
       "sizeBytes": 5321,
@@ -80,10 +80,11 @@
 }
 ```
 
-- `summary` 受 `search.maxSummaryChars`（默认 240）限制，按句边界截断。
-- 完整序列化响应预算：`limit <= 5` 时 ≤ 2,000 chars，`limit > 5` 时 ≤ 4,000 chars。超预算时先截断最长 summary，再丢弃末尾结果。
+- `description` 是完整 frontmatter description（空白规范化，不按字段长度截断）。
+- 完整序列化响应预算：`limit <= 5` 时 ≤ 4,000 chars，`limit > 5` 时 ≤ 8,000 chars。超预算时 `fitBudget` 先从最长 `description` 每次裁掉 32 chars，仍超预算再丢弃末尾结果（安全兜底）。
 - 返回体不含 `body`、正文、`baseDir` 或递归文件列表。
-- `locate_skill` 不受 search 预算影响；它返回完整 description、路径、`topLevelDirs` 和元数据。
+- `locate_skill` 不受 search 预算影响；它返回完整 description（不截断）、路径、`topLevelDirs` 和元数据。
+- `hint` 行仍使用短 `summary`（上限 `hint.maxSummaryChars`，默认 80），与搜索结果的 `description` 不同。
 
 ## 评估
 

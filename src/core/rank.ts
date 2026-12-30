@@ -42,7 +42,6 @@ const BASE_WEIGHTS: Record<Field, number> = {
 
 const CONCEPT_PREFIX = "~";
 const DEFAULT_MIN_SCORE = 1.5;
-const DEFAULT_MAX_DESCRIPTION_CHARS = 2400;
 const FIELD_TOKEN_LIMIT = 150;
 
 interface FieldStats {
@@ -67,10 +66,10 @@ interface RankIndexInternal {
 /** Opaque search index. Construct with createSearchIndex. */
 export type RankIndex = RankIndexInternal;
 
-function fieldValue(doc: RankDoc, field: Field, maxDescriptionChars: number): string {
+function fieldValue(doc: RankDoc, field: Field): string {
   if (field === "id") return doc.id ?? "";
   if (field === "name") return doc.name ?? "";
-  if (field === "description") return (doc.description ?? "").slice(0, maxDescriptionChars);
+  if (field === "description") return doc.description ?? "";
   const values = (doc as unknown as Record<string, unknown>)[field];
   if (!Array.isArray(values)) return "";
   return values.map((value) => String(value)).join(" ");
@@ -78,13 +77,9 @@ function fieldValue(doc: RankDoc, field: Field, maxDescriptionChars: number): st
 
 export function createSearchIndex(
   docs: RankDoc[],
-  options: { minScore?: number; maxDescriptionChars?: number; matcher?: ConceptMatcher } = {},
+  options: { minScore?: number; matcher?: ConceptMatcher } = {},
 ): RankIndex {
   const minScore = options.minScore ?? DEFAULT_MIN_SCORE;
-  const maxDescriptionChars = Math.max(
-    0,
-    Math.floor(options.maxDescriptionChars ?? DEFAULT_MAX_DESCRIPTION_CHARS),
-  );
   const matcher = options.matcher ?? createConceptMatcher(defaultConceptGroups());
 
   const rawEntries: Array<{ doc: RankDoc; stats: Record<Field, FieldStats>; text: string }> = [];
@@ -108,7 +103,7 @@ export function createSearchIndex(
     const textParts: string[] = [];
 
     for (const field of FIELD_LIST) {
-      const input = fieldValue(doc, field, maxDescriptionChars);
+      const input = fieldValue(doc, field);
       textParts.push(input);
 
       const terms = tokenizeField(input);

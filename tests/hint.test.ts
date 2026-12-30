@@ -27,14 +27,12 @@ function config(root: string): Config {
   return {
     roots: [{ path: root, label: "central", followSymlinks: true, allowedSymlinkTargets: [] }],
     exclude: [],
-    search: { defaultLimit: 5, maxLimit: 15, maxSummaryChars: 240, minScore: 1.5 },
+    search: { defaultLimit: 5, maxLimit: 15, minScore: 1.5 },
     index: {
       bodyPrefixChars: 2048,
       maxPrefixLines: 40,
       maxHeadings: 6,
       maxTriggerClauses: 12,
-      maxDescriptionChars: 2400,
-      locateDescriptionChars: 2400,
     },
     rules: {
       "zotero-suite": ["zotero", "文献", "标签", "批量", "论文", "笔记"],
@@ -94,6 +92,7 @@ function assertSafeHit(hit: Record<string, unknown>): void {
   assert.ok((hit.coverage as number) >= 0.5, `coverage below 0.5: ${String(hit.coverage)}`);
   assert.equal(typeof hit.summary, "string");
   assert.ok((hit.summary as string).length <= 80, `summary too long: ${(hit.summary as string).length}`);
+  assert.equal("description" in hit, false);
   assert.equal("body" in hit, false);
   assert.equal("content" in hit, false);
   assert.equal("baseDir" in hit, false);
@@ -146,6 +145,24 @@ test("earlyExit=false allows a short multi-term prompt to scan", async () => {
   const hits = await catalog.hint("文献 标签");
   assert.equal(catalog.scanCount, 1);
   assert.equal(hits[0]?.id, "zotero-suite");
+});
+
+test("hint truncates a long description into summary even when maxSummaryChars is smaller", async () => {
+  const root = baseDir();
+  const longDesc =
+    `Zotero 文献库交互单一入口：定位文献、读取论文、整理标签。Use when 用户需要 zotero 文献 标签。 ` +
+    "Additional zotero 文献 标签 workflow detail for libraries. ".repeat(8);
+  makeSkill(root, "zotero-suite", longDesc);
+  const cfg = config(root);
+  cfg.hint.maxSummaryChars = 40;
+  const catalog = new Catalog(cfg);
+  const hits = await catalog.hint("zotero 文献 标签 批量 论文 笔记");
+  assert.ok(hits.length > 0);
+  const hit = hits[0]!;
+  assert.equal(typeof hit.summary, "string");
+  assert.ok(hit.summary.length <= 40, `summary length ${hit.summary.length} > 40`);
+  assert.ok(hit.summary.length > 0);
+  assert.equal("description" in hit, false);
 });
 
 test("manual-only skills cannot consume the two hint slots", async () => {

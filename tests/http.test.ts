@@ -73,7 +73,7 @@ const catalog = {
         {
           id: "demo",
           name: "demo",
-          summary: "demo summary",
+          description: "demo summary",
           path: "C:/skills/demo/SKILL.md",
           domain: "general",
           sizeBytes: 10,
