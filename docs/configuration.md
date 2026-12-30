@@ -42,16 +42,13 @@ thin 宿主插件（`hosts/*` 模板渲染后）通过 `mcp.json` / `mcp_config.
   "search": {
     "defaultLimit": 5,
     "maxLimit": 15,
-    "maxSummaryChars": 240,
     "minScore": 1.5
   },
   "index": {
     "bodyPrefixChars": 2048,
     "maxPrefixLines": 40,
     "maxHeadings": 6,
-    "maxTriggerClauses": 12,
-    "maxDescriptionChars": 2400,
-    "locateDescriptionChars": 2400
+    "maxTriggerClauses": 12
   },
   "rules": {
     "zotero-suite": ["zotero", "文献", "论文", "标签"]
@@ -111,7 +108,7 @@ thin 宿主插件（`hosts/*` 模板渲染后）通过 `mcp.json` / `mcp_config.
 
 路由器读取每个 `SKILL.md` 的 YAML frontmatter。与本项目行为相关的字段：
 
-- `name` / `description` / `version`：用于索引、搜索摘要和 `locate` 返回
+- `name` / `description` / `version`：用于索引、搜索结果和 `locate` 返回的完整 `description`，以及 `hint` 行的短 `summary`
 - `disable-model-invocation: true`：标记为 `manualOnly`；`hint` 永远不会推荐，`search` 结果会带 `manualOnly: true`，仍可通过 `locate` 或显式 id 使用
 
 ## search
@@ -120,8 +117,9 @@ thin 宿主插件（`hosts/*` 模板渲染后）通过 `mcp.json` / `mcp_config.
 | --- | --- | --- | --- |
 | `defaultLimit` | `5` | 1..`maxLimit` | 未传 limit 时的返回数 |
 | `maxLimit` | `15` | 1..15 | 最大返回数 |
-| `maxSummaryChars` | `240` | 1..100000 | search 结果摘要上限 |
 | `minScore` | `1.5` | 0..1e9 | 低于该分数的结果不返回 |
+
+搜索结果返回完整 `description`，没有按字段长度截断的配置；响应总量由预算控制（`limit <= 5` 时 ≤ 4,000 chars，`limit > 5` 时 ≤ 8,000 chars，超预算时截断最长 description 或丢弃末尾结果）。已移除的 `search.maxSummaryChars` 属于未知字段，会被忽略。
 
 ## index
 
@@ -133,8 +131,8 @@ thin 宿主插件（`hosts/*` 模板渲染后）通过 `mcp.json` / `mcp_config.
 | `maxPrefixLines` | `40` | 正文前缀最大行数 |
 | `maxHeadings` | `6` | 参与评分的标题数上限 |
 | `maxTriggerClauses` | `12` | 触发子句上限 |
-| `maxDescriptionChars` | `2400` | 索引 description 上限 |
-| `locateDescriptionChars` | `2400` | `locate` 返回的 description 上限 |
+
+`description` 不再有按字段长度截断的配置：索引期每个字段最多参与 150 个 token，frontmatter 受 `limits.maxFrontmatterBytes` 限制；`locate` 返回完整 description。已移除的 `index.maxDescriptionChars` 和 `index.locateDescriptionChars` 属于未知字段，会被忽略。
 
 ## rules
 
@@ -185,7 +183,7 @@ thin 宿主插件（`hosts/*` 模板渲染后）通过 `mcp.json` / `mcp_config.
 | `minCoverage` | `0.5` | 0..1 | 查询覆盖率门控 |
 | `minQueryChars` | `8` | 0..100000 | 早退长度阈值 |
 | `minQueryTerms` | `2` | 0..1000 | 最少有效词数 |
-| `maxSummaryChars` | `80` | 1..100000 | hint 摘要上限 |
+| `maxSummaryChars` | `80` | 1..100000 | hint 行短摘要 `summary` 的上限（由 description 概括） |
 | `earlyExit` | `true` | boolean | 是否启用短文本/命令/寒暄早退 |
 
 `hint` 使用双门控：分数和覆盖率同时达标才输出。
