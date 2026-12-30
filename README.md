@@ -126,10 +126,10 @@ node src/index.ts status [--json] [--check-hosts]
 
 ### MCP 工具
 
-- `search_skills`：按自然语言查询返回 `id`、`name`、`summary`、`path`、`domain`、`sizeBytes`、`score`
+- `search_skills`：按自然语言查询返回 `id`、`name`、完整 `description`、`path`、`domain`、`sizeBytes`、`score`
 - `locate_skill`：按 id 返回完整 `description`、`path`、`baseDir`、`realPath`、`topLevelDirs` 等元数据
 
-两个工具都不返回 `body` 或文件正文，也不接受调用方传入的任意路径。完整契约、双协议行为和错误语义见 [MCP 协议与工具契约](docs/protocol.md)。
+`search_skills` 结果直接携带完整 frontmatter description（不按字段长度截断）；当前对话已知的技能信息（id/description/path 或已加载的 `SKILL.md` 正文）直接复用，不重复调用 `search_skills`，已知 id 时用 `locate_skill`。两个工具都不返回 `body` 或文件正文，也不接受调用方传入的任意路径。完整契约、双协议行为和错误语义见 [MCP 协议与工具契约](docs/protocol.md)。
 
 ### 手动选择技能
 
@@ -172,6 +172,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install-hosts.ps1
 | [MCP 协议与工具契约](docs/protocol.md) | 工具 schema、双协议、结果与错误语义 |
 | [开发与发布](docs/development.md) | 构建、测试、依赖、验收清单 |
 | [ADR](docs/adr/README.md) | 已锁定的设计决策与理由 |
+| [术语表](GLOSSARY.md) | description、summary、path-only、会话内已知技能复用等术语 |
 
 设计约束见 [架构](docs/architecture.md)；决策背景见 [ADR](docs/adr/README.md)。
 

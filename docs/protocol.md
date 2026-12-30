@@ -24,7 +24,7 @@
     {
       "id": "zotero-suite",
       "name": "zotero-suite",
-      "summary": "...",
+      "description": "...",
       "path": "C:/.../zotero-suite/SKILL.md",
       "domain": "general",
       "sizeBytes": 5321,
@@ -45,7 +45,7 @@
 }
 ```
 
-`summary` 最长受 `search.maxSummaryChars`（默认 240）限制。`score` 只用于排序/过滤，不是稳定 API。
+`description` 是完整的 frontmatter description，只做空白规范化，不按字段长度截断；自然边界是 frontmatter ≤ 8 KiB 和索引期每字段 150 token 上限。完整的序列化搜索响应受预算限制：`limit <= 5` 时 ≤ 4,000 chars，`limit > 5` 时 ≤ 8,000 chars；超预算时先从最长 `description` 每次裁掉 32 chars，仍超预算再丢弃末尾结果。`score` 只用于排序/过滤，不是稳定 API。`hint` 行的短摘要字段仍叫 `summary`。
 
 ### `locate_skill`
 
@@ -58,7 +58,7 @@
 输出是一段 JSON 文本，包含：
 
 - `id`、`name`、`version`
-- 完整 `description`（受 `index.locateDescriptionChars` 限制）
+- 完整 `description`（不截断，仅空白规范化）
 - `path`、`baseDir`
 - 符号链接情况下的 `realPath`、`realBaseDir`
 - `sizeBytes`
@@ -78,11 +78,16 @@
 
 模型拿到 `path` 后，必须用宿主自己的 read 工具打开 `SKILL.md`。
 
-### Instructions、链式解析与注解
+返回完整 `description` 不改变 path-only 保证：`description` 是 frontmatter 元数据，不是 `SKILL.md` 正文；`locate_skill` 也不返回文件内容。
+
+### Instructions、链式解析与复用
 
 `initialize` / `server/discover` 的 `instructions` 是短指针 + 兜底：优先加载 `skill-router` bootstrap skill，否则直接使用 `search_skills` / `locate_skill`。长度 ≤ 200 字符。
 
-`search_skills` 的 description 还承担链式触发：读取到的 `SKILL.md` 点名其他技能时，去掉 `namespace:` 前缀、前导 `/` 或 `@`，再用 `locate_skill` / `search_skills` 解析。完整 chaining 规则在 bootstrap skill 正文中。
+`search_skills` 的 description 还承担链式触发和会话内复用约定：
+
+- 复用：当前对话已知技能的 id/description/path，或已加载其 `SKILL.md` 正文时直接复用，不再为同一技能调用 `search_skills`；已知 id 用 `locate_skill`。这条规则只占一句，保持 `tools/list` 完整序列化 ≤ 1,200 chars（ADR 0002）。完整复用和 chaining 规则在 bootstrap skill 正文中。
+- 链式触发：读取到的 `SKILL.md` 点名其他技能时，去掉 `namespace:` 前缀、前导 `/` 或 `@`，再用 `locate_skill` / `search_skills` 解析。
 
 工具注解：
 
