@@ -810,19 +810,19 @@ test("tool business errors are isError results, not protocol errors", async () =
   }
 });
 
-test("response budget: 5 results <= 2000 chars, 15 results <= 4000 chars (full serialized text)", async () => {
+test("response budget: 5 results <= 4000 chars, 15 results <= 8000 chars (full serialized text)", async () => {
   const rpc = start();
   try {
     await initialized(rpc);
     const five = await rpc.request("tools/call", { name: "search_skills", arguments: { query: "five" } });
     const fiveText = five.result.content[0].text as string;
     assert.equal(JSON.parse(fiveText).results.length, 5);
-    assert.ok(fiveText.length <= 2000, `5-result payload is ${fiveText.length} chars`);
+    assert.ok(fiveText.length <= 4000, `5-result payload is ${fiveText.length} chars`);
 
     const fifteen = await rpc.request("tools/call", { name: "search_skills", arguments: { query: "fifteen" } });
     const fifteenText = fifteen.result.content[0].text as string;
     assert.equal(JSON.parse(fifteenText).results.length, 15);
-    assert.ok(fifteenText.length <= 4000, `15-result payload is ${fifteenText.length} chars`);
+    assert.ok(fifteenText.length <= 8000, `15-result payload is ${fifteenText.length} chars`);
   } finally {
     rpc.close();
   }
@@ -843,7 +843,7 @@ test("100-request burst produces exactly 100 responses with at most 32 in flight
     assert.equal(rpc.messages.filter((message) => typeof message.id === "number").length, 100);
 
     const stats = await rpc.request("tools/call", { name: "search_skills", arguments: { query: "stats" } });
-    const peak = Number(JSON.parse(stats.result.content[0].text).results[0].summary.split(":")[1]);
+    const peak = Number(JSON.parse(stats.result.content[0].text).results[0].description.split(":")[1]);
     assert.ok(peak <= 32, `peak concurrency was ${peak}`);
     assert.ok(peak > 1, `semaphore serialized everything (peak ${peak})`);
 

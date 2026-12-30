@@ -27,14 +27,12 @@ function config(root: string, allowed: string[] = []): Config {
   return {
     roots: [{ path: root, label: "central", followSymlinks: true, allowedSymlinkTargets: allowed }],
     exclude: [],
-    search: { defaultLimit: 5, maxLimit: 15, maxSummaryChars: 240, minScore: 1.5 },
+    search: { defaultLimit: 5, maxLimit: 15, minScore: 1.5 },
     index: {
       bodyPrefixChars: 2048,
       maxPrefixLines: 40,
       maxHeadings: 6,
       maxTriggerClauses: 12,
-      maxDescriptionChars: 2400,
-      locateDescriptionChars: 2400,
     },
     rules: {},
     aliases: [],

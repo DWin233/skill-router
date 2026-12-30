@@ -322,7 +322,7 @@ export async function runCli(argv: string[], catalog: Catalog, config: Config): 
     if (wantJson) json(response);
     else {
       for (const hit of response.results) {
-        out(`${hit.score.toFixed(2)}\t${hit.id}\t${hit.summary}\n\t${hit.path}`);
+        out(`${hit.score.toFixed(2)}\t${hit.id}\t${hit.description}\n\t${hit.path}`);
       }
     }
     return 0;

@@ -267,17 +267,15 @@ test("description weight is boosted only when keywords are absent", () => {
   assert.ok((score.get("desc-trig") ?? 0) > (score.get("desc-kw") ?? 0));
 });
 
-test("maxDescriptionChars caps the indexed description", () => {
+test("the rank index does not slice long descriptions", () => {
   const longDoc: RankDoc = {
     id: "long-doc",
     name: "Long Doc",
-    description: `${"x".repeat(80)}。中文触发词。`,
+    description: `${"x".repeat(2500)} 中文触发词。`,
     keywords: ["long"],
   };
-  const capped = createSearchIndex([longDoc], { maxDescriptionChars: 20 });
-  assert.deepEqual(searchIndex(capped, "中文", { minScore: 0 }), []);
-  const full = createSearchIndex([longDoc]);
-  assert.equal(searchIndex(full, "中文", { minScore: 0 })[0]?.id, "long-doc");
+  const index = createSearchIndex([longDoc]);
+  assert.equal(searchIndex(index, "中文", { minScore: 0 })[0]?.id, "long-doc");
 });
 
 test("concepts bridge a query across languages", () => {

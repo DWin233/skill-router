@@ -27,14 +27,12 @@ function config(root: string, exclude: string[] = [], refreshTtlMs = 30000): Con
   return {
     roots: [{ path: root, label: "central", followSymlinks: true, allowedSymlinkTargets: [] }],
     exclude,
-    search: { defaultLimit: 5, maxLimit: 15, maxSummaryChars: 240, minScore: 1.5 },
+    search: { defaultLimit: 5, maxLimit: 15, minScore: 1.5 },
     index: {
       bodyPrefixChars: 2048,
       maxPrefixLines: 40,
       maxHeadings: 6,
       maxTriggerClauses: 12,
-      maxDescriptionChars: 2400,
-      locateDescriptionChars: 2400,
     },
     rules: {},
     aliases: [],
@@ -68,18 +66,44 @@ function fixture(): { root: string; catalog: Catalog } {
   return { root, catalog: new Catalog(config(root, ["excluded-skill"])) };
 }
 
-test("search returns path/domain/summary but no body or baseDir", async () => {
+test("search returns path/domain/description but no body or baseDir", async () => {
   const { catalog } = fixture();
   const result = await catalog.search("zotero 批量打标签");
   assert.ok(result.results.length > 0);
   assert.equal(result.results[0]!.id, "zotero-suite");
   const hit = result.results[0]!;
-  assert.equal(typeof hit.summary, "string");
-  assert.ok(hit.summary.length <= 240);
+  assert.equal(
+    hit.description,
+    "Zotero 文献库交互单一入口：定位文献、读取论文、整理标签。Use when 用户需要 zotero 文献 标签。",
+  );
+  assert.equal("summary" in hit, false);
   assert.equal(typeof hit.path, "string");
   assert.equal(typeof hit.domain, "string");
   assert.equal("body" in hit, false);
   assert.equal("baseDir" in hit, false);
+});
+
+test("search and locate return long whitespace-normalized descriptions in full", async () => {
+  const root = baseDir();
+  const firstLine = `Use when coordinating long alpha widget pipelines. ${"Detailed checkpoint guidance. ".repeat(12).trim()}`;
+  const secondLine = "Final beta paragraph clause.";
+  const expected = `${firstLine} ${secondLine}`;
+  const dir = path.join(root, "long-desc-skill");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, "SKILL.md"),
+    `---\nname: long-desc-skill\ndescription: >\n  ${firstLine}\n\n  ${secondLine}\n---\n\n# long-desc-skill\n`,
+    "utf8",
+  );
+  assert.ok(expected.length > 240);
+  const catalog = new Catalog(config(root));
+
+  const found = await catalog.search("@long-desc-skill");
+  assert.equal(found.results[0]?.description, expected);
+  assert.equal("summary" in found.results[0]!, false);
+
+  const located = await catalog.locate("long-desc-skill");
+  assert.equal(located.description, expected);
 });
 
 test("empty query returns domain buckets rather than all skills", async () => {
@@ -320,12 +344,55 @@ test("search responses respect the 5/15 result budgets", async () => {
   const catalog = new Catalog(config(root));
   const five = await catalog.search("budget fixture", { limit: 5 });
   assert.equal(five.returned, five.results.length);
-  assert.ok(JSON.stringify(five).length <= 2000, `5-result payload ${JSON.stringify(five).length} > 2000`);
+  assert.ok(JSON.stringify(five).length <= 4000, `5-result payload ${JSON.stringify(five).length} > 4000`);
 
   const fifteen = await catalog.search("budget fixture", { limit: 15 });
   assert.equal(fifteen.returned, fifteen.results.length);
   assert.ok(fifteen.returned > 5);
-  assert.ok(JSON.stringify(fifteen).length <= 4000, `15-result payload ${JSON.stringify(fifteen).length} > 4000`);
+  assert.ok(JSON.stringify(fifteen).length <= 8000, `15-result payload ${JSON.stringify(fifteen).length} > 8000`);
+});
+
+test("search keeps full descriptions within the 4000/8000 budgets", async () => {
+  const root = baseDir();
+  const shortDescriptions = new Map<string, string>();
+  for (let i = 0; i < 15; i++) {
+    const description = `budget fixture ${i} ${"x".repeat(184)}`;
+    shortDescriptions.set(`short-budget-${i}`, description);
+    makeSkill(root, `short-budget-${i}`, description);
+  }
+  const catalog = new Catalog(config(root));
+
+  const five = await catalog.search("budget fixture", { limit: 5 });
+  assert.equal(five.results.length, 5);
+  assert.ok(JSON.stringify(five).length <= 4000, `5-result payload ${JSON.stringify(five).length} > 4000`);
+  assert.ok(JSON.stringify(five).length > 2000, "5-result test must exceed the old budget");
+  for (const hit of five.results) {
+    assert.equal(hit.description, shortDescriptions.get(hit.id));
+  }
+
+  const fifteen = await catalog.search("budget fixture", { limit: 15 });
+  assert.equal(fifteen.results.length, 15);
+  assert.ok(JSON.stringify(fifteen).length <= 8000, `15-result payload ${JSON.stringify(fifteen).length} > 8000`);
+  assert.ok(JSON.stringify(fifteen).length > 4000, "15-result test must exceed the old budget");
+  for (const hit of fifteen.results) {
+    assert.equal(hit.description, shortDescriptions.get(hit.id));
+  }
+});
+
+test("fitBudget trims oversized descriptions as a safety fallback", async () => {
+  const root = baseDir();
+  const fullLength = 3000;
+  for (let i = 0; i < 5; i++) {
+    makeSkill(root, `huge-budget-${i}`, `budget fixture ${i} ${"x".repeat(fullLength)}`);
+  }
+  const catalog = new Catalog(config(root));
+  const five = await catalog.search("budget fixture", { limit: 5 });
+  const serialized = JSON.stringify(five);
+  assert.equal(five.results.length, 5);
+  assert.ok(serialized.length <= 4000, `trimmed 5-result payload ${serialized.length} > 4000`);
+  for (const hit of five.results) {
+    assert.ok(hit.description.length < fullLength, "oversized description was not trimmed");
+  }
 });
 
 test("locate revalidates a retargeted junction and drops a stale path", async () => {

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { TextDecoder } from "node:util";
 import { parseFrontmatter } from "./frontmatter.ts";
+import { normalizeDescription } from "./text.ts";
 import {
   checkRelativePath,
   isPathInside,
@@ -272,7 +273,7 @@ function buildRecord(
       });
     }
     const name = typeof fm.data.name === "string" ? fm.data.name.trim() : "";
-    const description = typeof fm.data.description === "string" ? fm.data.description.trim() : "";
+    const description = typeof fm.data.description === "string" ? normalizeDescription(fm.data.description) : "";
     if (!name || !description) {
       ctx.diagnostics.push(...recordDiagnostics.map((d) => ({ ...d, path: skillLogical })));
       ctx.diagnostics.push({

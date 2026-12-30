@@ -49,8 +49,16 @@ test("search --json is path-only", async () => {
   assert.equal(result.code, 0);
   const payload = JSON.parse(result.stdout);
   assert.equal(payload.results[0].id, "demo");
+  assert.equal(payload.results[0].description, "demo summary");
+  assert.equal("summary" in payload.results[0], false);
   assert.equal("baseDir" in payload.results[0], false);
   assert.equal("body" in payload.results[0], false);
+});
+
+test("search text output prints the description", async () => {
+  const result = await run(["search", "demo"]);
+  assert.equal(result.code, 0);
+  assert.match(result.stdout, /demo\tdemo summary/);
 });
 
 test("locate --json includes topLevelDirs", async () => {

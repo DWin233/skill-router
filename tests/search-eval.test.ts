@@ -41,14 +41,12 @@ const config: Config = {
     },
   ],
   exclude: ["grill-with-docs", "handoff", "implement-spec", "to-tickets", "to-spec", "tdd", "grill-me", "wait-what", "prototype"],
-  search: { defaultLimit: 5, maxLimit: 15, maxSummaryChars: 240, minScore: 1.5 },
+  search: { defaultLimit: 5, maxLimit: 15, minScore: 1.5 },
   index: {
     bodyPrefixChars: 2048,
     maxPrefixLines: 40,
     maxHeadings: 6,
     maxTriggerClauses: 12,
-    maxDescriptionChars: 2400,
-    locateDescriptionChars: 2400,
   },
   rules: {
     "zotero-suite": ["zotero", "文献", "论文", "mineru", "笔记", "标签"],

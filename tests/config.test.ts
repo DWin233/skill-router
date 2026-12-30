@@ -295,7 +295,6 @@ test("fills config defaults and records configPath", async (t) => {
   assert.deepEqual(config.search, {
     defaultLimit: 5,
     maxLimit: 15,
-    maxSummaryChars: 240,
     minScore: 1.5,
   });
   assert.deepEqual(config.index, {
@@ -303,8 +302,6 @@ test("fills config defaults and records configPath", async (t) => {
     maxPrefixLines: 40,
     maxHeadings: 6,
     maxTriggerClauses: 12,
-    maxDescriptionChars: 2400,
-    locateDescriptionChars: 2400,
   });
   assert.deepEqual(config.rules, {});
   assert.deepEqual(config.aliases, []);
@@ -344,7 +341,6 @@ test("merges user values over defaults", async (t) => {
   const config = loadConfig(file, {});
   assert.equal(config.search.defaultLimit, 9);
   assert.equal(config.search.maxLimit, 15);
-  assert.equal(config.search.maxSummaryChars, 240);
   assert.equal(config.search.minScore, 2.25);
   assert.equal(config.index.maxHeadings, 3);
   assert.equal(config.index.bodyPrefixChars, 2048);
@@ -361,7 +357,7 @@ test("clamps numeric values into their allowed ranges", async (t) => {
     dir,
     `{
       "roots": [{"path": "skills"}],
-      "search": {"defaultLimit": 99, "maxLimit": 100, "maxSummaryChars": -5},
+      "search": {"defaultLimit": 99, "maxLimit": 100},
       "index": {"maxHeadings": -1},
       "limits": {"maxDepth": 0, "refreshTtlMs": -10},
       "hint": {"limit": 0, "minCoverage": 2, "minScore": -1, "maxSummaryChars": 0}
@@ -371,7 +367,6 @@ test("clamps numeric values into their allowed ranges", async (t) => {
   const config = loadConfig(file, {});
   assert.equal(config.search.maxLimit, 15);
   assert.equal(config.search.defaultLimit, 15);
-  assert.equal(config.search.maxSummaryChars, 1);
   assert.equal(config.index.maxHeadings, 0);
   assert.equal(config.limits.maxDepth, 1);
   assert.equal(config.limits.refreshTtlMs, 0);
@@ -379,6 +374,34 @@ test("clamps numeric values into their allowed ranges", async (t) => {
   assert.equal(config.hint.minCoverage, 1);
   assert.equal(config.hint.minScore, 0);
   assert.equal(config.hint.maxSummaryChars, 1);
+});
+
+test("ignores unknown config keys", async (t) => {
+  const dir = await makeCase(t);
+  const file = await writeConfig(
+    dir,
+    `{
+      "roots": [{"path": "skills"}],
+      "search": {"legacySearchLimit": -5},
+      "index": {"legacyIndexLimit": 10, "legacyLocateLimit": 10}
+    }`,
+  );
+
+  const config = loadConfig(file, {});
+  assert.deepEqual(config.search, { defaultLimit: 5, maxLimit: 15, minScore: 1.5 });
+  assert.deepEqual(config.index, {
+    bodyPrefixChars: 2048,
+    maxPrefixLines: 40,
+    maxHeadings: 6,
+    maxTriggerClauses: 12,
+  });
+  assert.deepEqual(Object.keys(config.search).sort(), ["defaultLimit", "maxLimit", "minScore"]);
+  assert.deepEqual(Object.keys(config.index).sort(), [
+    "bodyPrefixChars",
+    "maxHeadings",
+    "maxPrefixLines",
+    "maxTriggerClauses",
+  ]);
 });
 
 test("keeps defaultLimit below the configured maxLimit", async (t) => {

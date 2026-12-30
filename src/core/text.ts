@@ -251,6 +251,13 @@ function isValuable(text: string): boolean {
   );
 }
 
+/** Normalize a full frontmatter description: collapse whitespace, trim. */
+export function normalizeDescription(description: string): string {
+  return String(description ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /**
  * Sentence-boundary summary. If a Chinese fragment or an anti-trigger sentence
  * appears after the leading sentences, one such fragment is spliced in, and the
@@ -259,9 +266,7 @@ function isValuable(text: string): boolean {
 export function summarize(description: string, maxChars: number): string {
   const max = Math.max(0, Math.floor(maxChars));
   if (max === 0) return "";
-  const clean = String(description ?? "")
-    .replace(/\s+/g, " ")
-    .trim();
+  const clean = normalizeDescription(description);
   if (!clean) return "";
   if (clean.length <= max) return clean;
 

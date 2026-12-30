@@ -8,7 +8,6 @@ export interface RootConfig {
 export interface SearchConfig {
   defaultLimit: number;
   maxLimit: number;
-  maxSummaryChars: number;
   minScore: number;
 }
 
@@ -17,8 +16,6 @@ export interface IndexConfig {
   maxPrefixLines: number;
   maxHeadings: number;
   maxTriggerClauses: number;
-  maxDescriptionChars: number;
-  locateDescriptionChars: number;
 }
 
 export interface LimitsConfig {
@@ -99,7 +96,7 @@ export interface SkillRecord {
 export interface SearchHit {
   id: string;
   name: string;
-  summary: string;
+  description: string;
   path: string;
   realPath?: string;
   domain: string;
@@ -108,8 +105,17 @@ export interface SearchHit {
   manualOnly?: boolean;
 }
 
-/** A hint hit always exposes how much of the query the skill covered. */
-export interface HintHit extends SearchHit {
+/** A hint hit keeps a short summary and always exposes how much of the query the skill covered. */
+export interface HintHit {
+  id: string;
+  name: string;
+  summary: string;
+  path: string;
+  realPath?: string;
+  domain: string;
+  sizeBytes: number;
+  score: number;
+  manualOnly?: boolean;
   coverage: number;
 }
 
