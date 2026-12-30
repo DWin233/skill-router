@@ -7,6 +7,10 @@ description: Mandatory lookup before writing, debugging, optimizing, testing, or
 
 Before editing or answering in a covered domain, call `search_skills` (or `locate_skill` for a known id), then read the returned `SKILL.md` natively. If unsure whether a skill exists, call `search_skills("")` for a domain overview.
 
+## Reuse in this conversation
+
+If this conversation already contains a skill's id, description, or path (from an earlier `search_skills` or `locate_skill` result), or its loaded `SKILL.md` instructions, reuse it directly and do not call `search_skills` again for the same skill. Fall back to `search_skills` / `locate_skill` only when no relevant skill is known in the conversation or when unsure whether a skill exists.
+
 For side files, read the links inside `SKILL.md`; `locate_skill` gives `topLevelDirs`. Do not recursively glob `**/*`.
 
 ## Skill chaining

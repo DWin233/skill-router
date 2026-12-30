@@ -13,6 +13,9 @@ import {
 const ROOT = path.resolve(import.meta.dirname, "..");
 const SOURCE = path.join(ROOT, "shared", "skills", "skill-router", "SKILL.md");
 const SOURCE_TEXT = readFileSync(SOURCE, "utf8");
+const HOST_SKILL_COPIES = ["agy", "codex", "opencode"].map((host) =>
+  path.join(ROOT, "hosts", host, "skills", "skill-router", "SKILL.md"),
+);
 const FIXTURE_TMP = path.join(os.tmpdir(), "opencode", "skill-router", "install-skill");
 
 function makeHome(name: string): string {
@@ -36,6 +39,16 @@ function writeConflict(home: string, host: InstallHost): string {
   writeFileSync(target, "custom skill\n", "utf8");
   return target;
 }
+
+test("bootstrap SKILL.md copies stay identical and document session-local reuse", () => {
+  for (const copy of HOST_SKILL_COPIES) {
+    assert.equal(readFileSync(copy, "utf8"), SOURCE_TEXT, `${copy} differs from shared source`);
+  }
+  assert.match(SOURCE_TEXT, /already contains a skill/i);
+  assert.match(SOURCE_TEXT, /reuse (?:it|that skill|the known skill).*directly/i);
+  assert.match(SOURCE_TEXT, /do not call `search_skills` again/i);
+  assert.match(SOURCE_TEXT, /unsure whether a skill exists/i);
+});
 
 test("installs the bootstrap skill for every host under a temp home", () => {
   const home = makeHome("all");
