@@ -1,11 +1,13 @@
 ---
 name: skill-router
-description: Discover and route to 200+ local domain skills not already in context, including MATLAB/Simulink, CUDA/NCU profiling, Zotero literature, PDF/OCR (MinerU), Nature paper writing/review/figures, PPT/posters, Mermaid/draw.io diagrams, or any user-named skill. Skip for routine coding or general Q&A.
+description: Mandatory lookup before writing, debugging, optimizing, testing, or reviewing in covered local domains (150+ skills): C/C++ (C++20/23, MEX, templates, systems), CUDA/GPU kernels (generation, debugging, compute-sanitizer, NCU/Nsight profiling, benchmarking), MATLAB/Simulink (code, debugging, GPU/C++ codegen, parfor, live scripts, toolboxes), Zotero literature, PDF/OCR (MinerU), Nature/academic writing/review/figures, PPT/posters, Mermaid/draw.io diagrams, or any user-named skill. Only skip for casual chat, trivial syntax Q&A, or one-line edits.
 ---
 
 # Skill Router
 
-For side files, read the links inside `SKILL.md`; `locate_skill` gives `topLevelDirs`. Do not recursively glob `**/*`. If unsure, call `search_skills("")` for a domain overview.
+Before editing or answering in a covered domain, call `search_skills` (or `locate_skill` for a known id), then read the returned `SKILL.md` natively. If unsure whether a skill exists, call `search_skills("")` for a domain overview.
+
+For side files, read the links inside `SKILL.md`; `locate_skill` gives `topLevelDirs`. Do not recursively glob `**/*`.
 
 ## Skill chaining
 
