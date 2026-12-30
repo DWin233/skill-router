@@ -82,15 +82,15 @@ function fitBudget(response: SearchResponse, budget: number): SearchResponse {
   while (results.length > 0 && JSON.stringify(build()).length > budget) {
     let longest = results[0]!;
     for (const hit of results) {
-      if (hit.summary.length > longest.summary.length) longest = hit;
+      if (hit.description.length > longest.description.length) longest = hit;
     }
-    if (longest.summary.length === 0) {
+    if (longest.description.length === 0) {
       results = results.slice(0, -1);
       continue;
     }
-    const nextLength = Math.max(0, longest.summary.length - 32);
+    const nextLength = Math.max(0, longest.description.length - 32);
     results = results.map((hit) =>
-      hit === longest ? { ...hit, summary: hit.summary.slice(0, nextLength) } : hit,
+      hit === longest ? { ...hit, description: hit.description.slice(0, nextLength) } : hit,
     );
   }
   return build();
@@ -203,7 +203,6 @@ export class Catalog {
       .join("\u0001")}\u0002${[...this.excluded].sort().join("\u0001")}`;
     if (this.index === null || fingerprint !== this.indexFingerprint) {
       this.index = createSearchIndex(this.searchable.map(toRankDoc), {
-        maxDescriptionChars: this.config.index.maxDescriptionChars,
         matcher: this.matcher,
       });
       this.indexFingerprint = fingerprint;
@@ -214,18 +213,35 @@ export class Catalog {
     this.scans++;
   }
 
-  private toHit(id: string, score: number, summaryChars = this.config.search.maxSummaryChars): SearchHit | null {
+  private toHit(id: string, score: number): SearchHit | null {
     const rec = this.records.get(id);
     if (!rec) return null;
     return {
       id: rec.id,
       name: rec.name,
-      summary: summarize(rec.description, summaryChars),
+      description: rec.description,
       path: rec.skillPath,
       ...(rec.realSkillPath !== rec.skillPath ? { realPath: rec.realSkillPath } : {}),
       domain: rec.domain,
       sizeBytes: rec.sizeBytes,
       score,
+      ...(rec.manualOnly ? { manualOnly: true } : {}),
+    };
+  }
+
+  private toHintHit(id: string, score: number, coverage: number): HintHit | null {
+    const rec = this.records.get(id);
+    if (!rec) return null;
+    return {
+      id: rec.id,
+      name: rec.name,
+      summary: summarize(rec.description, this.config.hint.maxSummaryChars),
+      path: rec.skillPath,
+      ...(rec.realSkillPath !== rec.skillPath ? { realPath: rec.realSkillPath } : {}),
+      domain: rec.domain,
+      sizeBytes: rec.sizeBytes,
+      score,
+      coverage,
       ...(rec.manualOnly ? { manualOnly: true } : {}),
     };
   }
@@ -285,7 +301,6 @@ export class Catalog {
     const buildIndex = (): RankIndex | null =>
       opts.root
         ? createSearchIndex(searchable.map(toRankDoc), {
-            maxDescriptionChars: this.config.index.maxDescriptionChars,
             matcher: this.matcher,
           })
         : this.index;
@@ -315,7 +330,7 @@ export class Catalog {
             returned: hit ? 1 : 0,
             results: hit ? [hit] : [],
           },
-          limit <= 5 ? 2000 : 4000,
+          limit <= 5 ? 4000 : 8000,
         );
       }
     }
@@ -346,7 +361,7 @@ export class Catalog {
     });
     return fitBudget(
       { totalIndexed: searchable.length, returned: results.length, results },
-      limit <= 5 ? 2000 : 4000,
+      limit <= 5 ? 4000 : 8000,
     );
   }
 
@@ -370,7 +385,7 @@ export class Catalog {
       id: rec.id,
       name: rec.name,
       ...(rec.version ? { version: rec.version } : {}),
-      description: summarize(rec.description, this.config.index.locateDescriptionChars),
+      description: rec.description,
       path: rec.skillPath,
       baseDir: rec.baseDir,
       ...(rec.realSkillPath !== rec.skillPath ? { realPath: rec.realSkillPath } : {}),
@@ -434,9 +449,9 @@ export class Catalog {
           stale = true;
           continue;
         }
-        const hit = this.toHit(rec.id, r.score, this.config.hint.maxSummaryChars);
+        const hit = this.toHintHit(rec.id, r.score, r.coverage);
         if (!hit) continue;
-        hits.push({ ...hit, coverage: r.coverage });
+        hits.push(hit);
         if (hits.length >= limit) break;
       }
       return { hits, stale };

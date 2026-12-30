@@ -9,12 +9,12 @@ let peak = 0;
 const REALISTIC =
   "Use this skill when the task needs a specialized local workflow: gather inputs, inspect the references, run the documented commands, and report the result with the paths that were read. Do not load unrelated skills.";
 
-function hit(index: number, summary: string) {
+function hit(index: number, description: string) {
   const id = `skill-${String(index).padStart(2, "0")}`;
   return {
     id,
     name: `Skill ${index}`,
-    summary,
+    description,
     path: `C:/skills/${id}/SKILL.md`,
     domain: index % 3 === 0 ? "general" : "matlab",
     sizeBytes: 1000 + index,
@@ -22,12 +22,12 @@ function hit(index: number, summary: string) {
   };
 }
 
-function summaryOf(chars: number): string {
+function descriptionOf(chars: number): string {
   return REALISTIC.repeat(Math.ceil(chars / REALISTIC.length)).slice(0, chars);
 }
 
 function results(count: number, chars: number) {
-  return Array.from({ length: count }, (_, i) => hit(i, summaryOf(chars)));
+  return Array.from({ length: count }, (_, i) => hit(i, descriptionOf(chars)));
 }
 
 const fake = {
@@ -64,7 +64,7 @@ const fake = {
           {
             id: "demo",
             name: "demo",
-            summary: "demo summary",
+            description: "demo summary",
             path: "C:/skills/demo/SKILL.md",
             domain: "general",
             sizeBytes: 10,

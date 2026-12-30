@@ -33,8 +33,10 @@ test("search contract exposes the documented tool definition", () => {
   assert.equal(SEARCH_TOOL.name, "search_skills");
   assert.equal(
     SEARCH_TOOL.description,
-    "Search local skills when a task may need a specialized skill not already in context. Returns id, summary, path, domain, and size; read it natively. For a known id, use locate_skill. If a loaded SKILL.md names another skill, strip `namespace:`/leading `/`/`@`, then use locate_skill or search_skills.",
+    "Search local skills only when needed. Returns id, description, path, domain, and size; read it natively. If this conversation already knows a skill id/description/path or loaded its SKILL.md body, reuse it directly (read known path / reuse loaded body); do not call search_skills again. For a known id, use locate_skill. If a loaded SKILL.md names another skill, strip `namespace:`/leading `/`/`@`, then locate it.",
   );
+  assert.match(SEARCH_TOOL.description, /reuse it directly/);
+  assert.match(SEARCH_TOOL.description, /do not call search_skills again/);
   assert.deepEqual(SEARCH_TOOL.inputSchema, SEARCH_INPUT_SCHEMA);
   assert.deepEqual(SEARCH_TOOL.annotations, {
     readOnlyHint: true,
