@@ -71,6 +71,15 @@ function toRankDoc(r: SkillRecord) {
   };
 }
 
+/** Trim text to at most maxLength UTF-16 units without splitting a surrogate pair. */
+function trimCodePoints(text: string, maxLength: number): string {
+  if (maxLength <= 0) return "";
+  if (maxLength >= text.length) return text;
+  const last = text.charCodeAt(maxLength - 1);
+  const end = last >= 0xd800 && last <= 0xdbff ? maxLength - 1 : maxLength;
+  return text.slice(0, end);
+}
+
 /** Complete serialized search responses stay within budget. */
 function fitBudget(response: SearchResponse, budget: number): SearchResponse {
   let results = response.results;
@@ -90,7 +99,7 @@ function fitBudget(response: SearchResponse, budget: number): SearchResponse {
     }
     const nextLength = Math.max(0, longest.description.length - 32);
     results = results.map((hit) =>
-      hit === longest ? { ...hit, description: hit.description.slice(0, nextLength) } : hit,
+      hit === longest ? { ...hit, description: trimCodePoints(hit.description, nextLength) } : hit,
     );
   }
   return build();

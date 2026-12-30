@@ -87,7 +87,7 @@
 `search_skills` 的 description 还承担链式触发和会话内复用约定：
 
 - 复用：当前对话已知技能的 id/description/path，或已加载其 `SKILL.md` 正文时直接复用，不再为同一技能调用 `search_skills`；已知 id 用 `locate_skill`。这条规则只占一句，保持 `tools/list` 完整序列化 ≤ 1,200 chars（ADR 0002）。完整复用和 chaining 规则在 bootstrap skill 正文中。
-- 链式触发：读取到的 `SKILL.md` 点名其他技能时，去掉 `namespace:` 前缀、前导 `/` 或 `@`，再用 `locate_skill` / `search_skills` 解析。
+- 链式触发：读取到的 `SKILL.md` 点名其他技能时，去掉 `namespace:` 前缀、前导 `/` 或 `@`，再用 `locate_skill` 或 `search_skills` 解析（与工具 description 的 `use locate_skill or search_skills` 一致）。
 
 工具注解：
 

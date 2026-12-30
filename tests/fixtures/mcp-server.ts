@@ -55,8 +55,8 @@ const fake = {
       }
       if (query === "empty") return { totalIndexed: 1, returned: 0, results: [] };
       if (query === "big") return { totalIndexed: 1, returned: 1, results: [hit(0, "x".repeat(12000))] };
-      if (query === "five") return { totalIndexed: 5, returned: 5, results: results(5, 240) };
-      if (query === "fifteen") return { totalIndexed: 15, returned: 15, results: results(15, 130) };
+      if (query === "five") return { totalIndexed: 5, returned: 5, results: results(5, 400) };
+      if (query === "fifteen") return { totalIndexed: 15, returned: 15, results: results(15, 180) };
       return {
         totalIndexed: 1,
         returned: 1,

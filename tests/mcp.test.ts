@@ -817,11 +817,16 @@ test("response budget: 5 results <= 4000 chars, 15 results <= 8000 chars (full s
     const five = await rpc.request("tools/call", { name: "search_skills", arguments: { query: "five" } });
     const fiveText = five.result.content[0].text as string;
     assert.equal(JSON.parse(fiveText).results.length, 5);
+    assert.ok(fiveText.length > 2000, `5-result payload is ${fiveText.length} chars, must exceed old 2000 budget`);
     assert.ok(fiveText.length <= 4000, `5-result payload is ${fiveText.length} chars`);
 
     const fifteen = await rpc.request("tools/call", { name: "search_skills", arguments: { query: "fifteen" } });
     const fifteenText = fifteen.result.content[0].text as string;
     assert.equal(JSON.parse(fifteenText).results.length, 15);
+    assert.ok(
+      fifteenText.length > 4000,
+      `15-result payload is ${fifteenText.length} chars, must exceed old 4000 budget`,
+    );
     assert.ok(fifteenText.length <= 8000, `15-result payload is ${fifteenText.length} chars`);
   } finally {
     rpc.close();
