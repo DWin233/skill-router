@@ -382,8 +382,8 @@ test("ignores unknown config keys", async (t) => {
     dir,
     `{
       "roots": [{"path": "skills"}],
-      "search": {"legacySearchLimit": -5},
-      "index": {"legacyIndexLimit": 10, "legacyLocateLimit": 10}
+      "search": {"maxSummaryChars": -5},
+      "index": {"maxDescriptionChars": 10, "locateDescriptionChars": 10}
     }`,
   );
 

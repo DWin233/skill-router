@@ -70,7 +70,7 @@ src/core/*  <-  src/toolset.ts  <-  src/adapters/* / src/hosts/*
 - bootstrap skill 的正文只在模型加载后进入上下文，内容包括 side files、空查询 overview、chaining 细节和会话内复用规则。
 - `search_skills` description 承担链式触发、id 归一化和会话内复用约定：
   - 复用：当前对话已知技能的 id/description/path 或已加载 `SKILL.md` 正文时直接复用，不再为同一技能调用 `search_skills`；已知 id 用 `locate_skill`。工具描述里只放一条短规则，保持 `tools/list` 序列化 ≤ 1,200 chars；完整规则在 bootstrap skill 正文中。
-  - 链式：读取到的 `SKILL.md` 点名其他技能时，去掉 `namespace:`、前导 `/` 或 `@`，再用 `locate_skill` / `search_skills` 解析。
+  - 链式：读取到的 `SKILL.md` 点名其他技能时，去掉 `namespace:`、前导 `/` 或 `@`，再用 `locate_skill` 或 `search_skills` 解析（与工具 description 的 `use locate_skill or search_skills` 一致）。
 - 复用只依赖当前对话上下文，没有服务端会话状态或宿主注入；上下文压缩或新会话后回退到 `search_skills` / `locate_skill`。
 - MCP `instructions` 只做指针 + 兜底：优先加载 `skill-router` skill，否则直接使用两个工具。
 - 本项目不附带 always-on `rules/AGENTS.md`；触发由 skill description、eager tool descriptions、MCP instructions 和首轮 hint 负责。

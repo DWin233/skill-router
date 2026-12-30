@@ -13,6 +13,22 @@ function baseDir(): string {
   return dir;
 }
 
+function hasLoneSurrogate(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        i++;
+        continue;
+      }
+      return true;
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) return true;
+  }
+  return false;
+}
+
 function makeSkill(root: string, id: string, description: string, extra = ""): void {
   const dir = path.join(root, id);
   fs.mkdirSync(dir, { recursive: true });
@@ -392,6 +408,45 @@ test("fitBudget trims oversized descriptions as a safety fallback", async () => 
   assert.ok(serialized.length <= 4000, `trimmed 5-result payload ${serialized.length} > 4000`);
   for (const hit of five.results) {
     assert.ok(hit.description.length < fullLength, "oversized description was not trimmed");
+  }
+});
+
+test("fitBudget trims descriptions without splitting surrogate pairs", async () => {
+  const root = baseDir();
+  const prefix = "budget ";
+  const astral = "\u{1F600}".repeat(800);
+  const description = `${prefix}${astral}!`;
+  for (let i = 0; i < 5; i++) {
+    makeSkill(root, `astral-budget-${i}`, description);
+  }
+  const catalog = new Catalog(config(root));
+  const five = await catalog.search("budget", { limit: 5 });
+  assert.equal(five.results.length, 5);
+  assert.ok(JSON.stringify(five).length <= 4000, "trimmed payload exceeded budget");
+  for (const hit of five.results) {
+    assert.ok(hit.description.length < description.length, "oversized description was not trimmed");
+    assert.equal(hasLoneSurrogate(hit.description), false, "trimmed description contains a lone surrogate");
+  }
+});
+
+test("fitBudget drops trailing results when empty descriptions still exceed the budget", async () => {
+  const root = baseDir();
+  for (let i = 0; i < 15; i++) {
+    const dirName = `drop-fallback-${String(i).padStart(2, "0")}-${"d".repeat(44)}`;
+    makeSkill(root, dirName, `budget fixture ${i}`);
+    const skillFile = path.join(root, dirName, "SKILL.md");
+    const raw = fs.readFileSync(skillFile, "utf8").replace(/^name:.*$/m, `name: ${"n".repeat(600)}`);
+    fs.writeFileSync(skillFile, raw, "utf8");
+  }
+  const catalog = new Catalog(config(root));
+  const fifteen = await catalog.search("drop fallback", { limit: 15 });
+  const serialized = JSON.stringify(fifteen);
+  assert.ok(fifteen.results.length > 0, "expected at least one result to remain");
+  assert.ok(fifteen.results.length < 15, "expected trailing results to be dropped");
+  assert.equal(fifteen.returned, fifteen.results.length);
+  assert.ok(serialized.length <= 8000, `dropped 15-result payload ${serialized.length} > 8000`);
+  for (const hit of fifteen.results) {
+    assert.equal(hit.description, "", "expected descriptions to be trimmed to empty before dropping");
   }
 });
 
